@@ -1,0 +1,787 @@
+namespace pluto_core.adblock
+
+pub const TYPE_SCRIPT: u32 = 1
+pub const TYPE_IMAGE: u32 = 2
+pub const TYPE_STYLESHEET: u32 = 4
+pub const TYPE_SUBDOCUMENT: u32 = 8
+pub const TYPE_XHR: u32 = 16
+pub const TYPE_FONT: u32 = 32
+pub const TYPE_MEDIA: u32 = 64
+pub const TYPE_PING: u32 = 128
+pub const TYPE_CSP_REPORT: u32 = 256
+pub const TYPE_OBJECT: u32 = 512
+pub const TYPE_WEBSOCKET: u32 = 1024
+pub const TYPE_OTHER: u32 = 2048
+pub const TYPE_ALL: u32 = 4095
+
+pub const ANCHOR_NONE: u8 = 0
+pub const ANCHOR_START: u8 = 1
+pub const ANCHOR_DOMAIN: u8 = 2
+
+pub struct Rule {
+    pub is_exception: bool
+    pub important: bool
+    pub match_case: bool
+    /// 0 = any, 1 = third-party only, -1 = first-party only
+    pub third_party: i8
+    pub type_mask: u32
+    pub anchor_start: u8
+    pub anchor_end: bool
+    pub is_regex: bool
+    pub pattern: str
+    pub domain_anchor: str
+    pub inc_domains: Vec<str>
+    pub exc_domains: Vec<str>
+}
+
+pub struct Engine {
+    pub psl: pluto_core.psl.Psl
+    pub rules: Vec<Rule>
+    pub exceptions: Vec<Rule>
+    pub block_by_domain: Map<str, Vec<u32>>
+    pub block_by_token: Map<str, Vec<u32>>
+    pub block_generic: Vec<u32>
+    pub exc_by_domain: Map<str, Vec<u32>>
+    pub exc_by_token: Map<str, Vec<u32>>
+    pub exc_generic: Vec<u32>
+}
+
+pub fn empty_engine(move psl: pluto_core.psl.Psl) -> Engine {
+    Engine {
+        psl: move psl,
+        rules: [],
+        exceptions: [],
+        block_by_domain: Map.new(),
+        block_by_token: Map.new(),
+        block_generic: [],
+        exc_by_domain: Map.new(),
+        exc_by_token: Map.new(),
+        exc_generic: [],
+    }
+}
+
+pub fn kind_to_bit(kind: str) -> u32 {
+    match kind {
+        "script" => TYPE_SCRIPT
+        "image" | "imageset" => TYPE_IMAGE
+        "stylesheet" | "css" => TYPE_STYLESHEET
+        "subdocument" | "frame" => TYPE_SUBDOCUMENT
+        "xmlhttprequest" | "xhr" | "fetch" => TYPE_XHR
+        "font" => TYPE_FONT
+        "media" => TYPE_MEDIA
+        "ping" | "beacon" => TYPE_PING
+        "csp_report" | "csp-report" => TYPE_CSP_REPORT
+        "object" | "object-subrequest" | "object_subrequest" => TYPE_OBJECT
+        "websocket" => TYPE_WEBSOCKET
+        _ => TYPE_OTHER
+    }
+}
+
+fn is_token_byte(b: u8) -> bool {
+    (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
+}
+
+fn is_separator_byte(b: u8) -> bool {
+    if is_token_byte(b) {
+        return false
+    }
+    b != '_' && b != '-' && b != '.' && b != '%'
+}
+
+fn is_stop_token(tok: str) -> bool {
+    match tok {
+        "http" | "https" | "www" | "com" | "org" | "net" | "html" | "htm" | "php" | "js" | "css" | "png" | "jpg" | "gif" => true
+        _ => false
+    }
+}
+
+/// Extract the best indexing token from a non-regex pattern (longest non-stop alphanumeric run >= 3).
+fn pick_index_token(pat: str) -> str {
+    let best = ""
+    let data = std.bytes.of_str(pat)
+    let n = data.len()
+    let i: u64 = 0
+    while i < n {
+        while i < n && !is_token_byte(data[i]) {
+            i += 1
+        }
+        let start = i
+        while i < n && is_token_byte(data[i]) {
+            i += 1
+        }
+        let len = i - start
+        if len >= 3 {
+            // Avoid tokens touching a wildcard on both sides only if better exists,
+            // and never index tokens that could be partial-matched differently.
+            // Safe rule: any literal token in pat MUST appear in a matching URL!
+            // If bordered by '*' on either side, it's still a substring of a matching URL,
+            // UNLESS bordered on left/right by alnum (impossible here since we took maximal run)
+            // or if pat starts with non-anchor and token is at start/end? Still substring!
+            // Only caveat: if URL has alnum adjacent to token, tokenizer on URL merges it!
+            // So ONLY index tokens delimited by non-alnum (or start/end of anchored pattern)
+            // and NOT directly adjacent to '*'.
+            let left_star = start > 0 && data[start - 1] == '*'
+            let right_star = i < n && data[i] == '*'
+            let left_open = start == 0
+            let right_open = i == n
+            if !left_star && !right_star && !left_open && !right_open {
+                let tok = std.text.ascii_lower_str(pat[start..i].clone())
+                if !is_stop_token(tok) && tok.len() > best.len() {
+                    best = move tok
+                }
+            }
+        }
+    }
+    best
+}
+
+/// Extract exact hostname from `||example.com^...` or `||example.com/...` if no wildcard precedes delimiter.
+fn extract_domain_anchor(pat: str) -> str {
+    let data = std.bytes.of_str(pat)
+    let n = data.len()
+    let i: u64 = 0
+    while i < n {
+        let b = data[i]
+        if b == '*' {
+            return ""
+        }
+        if b == '^' || b == '/' || b == ':' || b == '?' || b == '|' {
+            break
+        }
+        if !is_token_byte(b) && b != '.' && b != '-' {
+            return ""
+        }
+        i += 1
+    }
+    if i < 3 {
+        return ""
+    }
+    let host = std.text.ascii_lower_str(pat[0..i].clone())
+    if !host.contains(".") {
+        return ""
+    }
+    // Must end at separator or end of pattern so `||ad` doesn't index `ad` as domain
+    if i < n && data[i] != '^' && data[i] != '/' && data[i] != ':' && data[i] != '?' {
+        return ""
+    }
+    host
+}
+
+fn has_cosmetic_marker(line: str) -> bool {
+    line.contains("##") || line.contains("#@#") || line.contains("#?#") || line.contains("#$#") || line.contains("#@$#")
+}
+
+/// Parse one Adblock Plus network filter line. Returns None for comments, cosmetic, or unsupported rules.
+pub fn parse_rule(raw_line: str) -> Option<Rule> {
+    let line = raw_line.trim()
+    if line.is_empty() || line.starts_with("!") || line.starts_with("[") {
+        return .None
+    }
+    if has_cosmetic_marker(line) {
+        return .None
+    }
+    let is_exception = false
+    let body = line.clone()
+    if body.starts_with("@@") {
+        is_exception = true
+        body = body[2..body.len()].clone()
+    }
+    if body.is_empty() {
+        return .None
+    }
+
+    // Split options on last `$` (unless body is a pure `/regex/` without trailing `$opts`)
+    let pat_part = body.clone()
+    let opts_part = ""
+    let has_opts = false
+    if !body.starts_with("/") {
+        let dollar = std.text.rfind(body, "$") catch { NotFound {} => body.len() }
+        if dollar < body.len() {
+            pat_part = body[0..dollar].clone()
+            opts_part = body[dollar + 1..body.len()].clone()
+            has_opts = true
+        }
+    } else {
+        // Regex rule: find closing `/` before optional `$options`
+        let last_slash = std.text.rfind(body, "/") catch { NotFound {} => 0 }
+        if last_slash > 0 && last_slash + 1 < body.len() && body.byte(last_slash + 1) == '$' {
+            pat_part = body[0..last_slash + 1].clone()
+            opts_part = body[last_slash + 2..body.len()].clone()
+            has_opts = true
+        }
+    }
+
+    let important = false
+    let match_case = false
+    let third_party: i8 = 0
+    let pos_types: u32 = 0
+    let neg_types: u32 = 0
+    let has_pos_type = false
+    let inc_domains: Vec<str> = []
+    let exc_domains: Vec<str> = []
+
+    if has_opts && !opts_part.is_empty() {
+        let opts = opts_part.split(",")
+        for i in 0..opts.len() {
+            let opt = opts[i].trim()
+            if opt.is_empty() {
+                continue
+            }
+            let lower_opt = std.text.ascii_lower_str(opt)
+            if lower_opt.starts_with("domain=") {
+                let dstr = lower_opt[7..lower_opt.len()].clone()
+                let dlist = dstr.split("|")
+                for j in 0..dlist.len() {
+                    let d = dlist[j].trim()
+                    if d.is_empty() {
+                        continue
+                    }
+                    if d.starts_with("~") {
+                        exc_domains.push(d[1..d.len()].clone())
+                    } else {
+                        inc_domains.push(move d)
+                    }
+                }
+                continue
+            }
+            if lower_opt.starts_with("csp=") || lower_opt.starts_with("redirect=") || lower_opt.starts_with("redirect-rule=")
+                || lower_opt.starts_with("removeparam=") || lower_opt.starts_with("header=") || lower_opt.starts_with("replace=")
+                || lower_opt.starts_with("permissions=") || lower_opt.starts_with("denyallow=")
+                || lower_opt == "csp" || lower_opt == "badfilter" || lower_opt == "popup"
+                || lower_opt == "elemhide" || lower_opt == "generichide" || lower_opt == "genericblock"
+                || lower_opt == "specifichide" || lower_opt == "document" || lower_opt == "doc" || lower_opt == "all" {
+                if lower_opt == "all" {
+                    pos_types = TYPE_ALL
+                    has_pos_type = true
+                    continue
+                }
+                return .None
+            }
+            if lower_opt == "third-party" || lower_opt == "3p" {
+                third_party = 1
+                continue
+            }
+            if lower_opt == "~third-party" || lower_opt == "first-party" || lower_opt == "1p" || lower_opt == "~3p" {
+                third_party = -1
+                continue
+            }
+            if lower_opt == "important" {
+                important = true
+                continue
+            }
+            if lower_opt == "match-case" {
+                match_case = true
+                continue
+            }
+            if lower_opt.starts_with("~") {
+                let name = lower_opt[1..lower_opt.len()].clone()
+                if name == "document" || name == "popup" || name == "elemhide" || name == "generichide" {
+                    continue
+                }
+                neg_types = neg_types | kind_to_bit(name)
+                continue
+            }
+            let bit = kind_to_bit(lower_opt)
+            pos_types = pos_types | bit
+            has_pos_type = true
+        }
+    }
+
+    let type_mask = if has_pos_type {
+        pos_types & (TYPE_ALL ^ neg_types)
+    } else {
+        TYPE_ALL & (TYPE_ALL ^ neg_types)
+    }
+    if type_mask == 0 {
+        return .None
+    }
+
+    // Regex filter: `/pattern/`
+    if pat_part.len() >= 2 && pat_part.starts_with("/") && pat_part.ends_with("/") {
+        let inner = pat_part[1..pat_part.len() - 1].clone()
+        if inner.is_empty() {
+            return .None
+        }
+        return .Some(Rule {
+            is_exception,
+            important,
+            match_case,
+            third_party,
+            type_mask,
+            anchor_start: ANCHOR_NONE,
+            anchor_end: false,
+            is_regex: true,
+            pattern: move inner,
+            domain_anchor: "",
+            inc_domains: move inc_domains,
+            exc_domains: move exc_domains,
+        })
+    }
+
+    let anchor_start = ANCHOR_NONE
+    let anchor_end = false
+    let pat = pat_part
+    if pat.starts_with("||") {
+        anchor_start = ANCHOR_DOMAIN
+        pat = pat[2..pat.len()].clone()
+    } else if pat.starts_with("|") {
+        anchor_start = ANCHOR_START
+        pat = pat[1..pat.len()].clone()
+    }
+    if pat.ends_with("|") {
+        anchor_end = true
+        pat = pat[0..pat.len() - 1].clone()
+    }
+    if pat.is_empty() && inc_domains.is_empty() {
+        return .None
+    }
+    if !match_case {
+        pat = std.text.ascii_lower_str(pat)
+    }
+    let domain_anchor = if anchor_start == ANCHOR_DOMAIN {
+        extract_domain_anchor(pat)
+    } else {
+        ""
+    }
+    .Some(Rule {
+        is_exception,
+        important,
+        match_case,
+        third_party,
+        type_mask,
+        anchor_start,
+        anchor_end,
+        is_regex: false,
+        pattern: move pat,
+        domain_anchor: move domain_anchor,
+        inc_domains: move inc_domains,
+        exc_domains: move exc_domains,
+    })
+}
+
+fn push_map_id(mut m: Map<str, Vec<u32>>, key: str, id: u32) {
+    if m.lookup(key) is .Some(existing) {
+        let next = existing
+        next.push(id)
+        m.insert(key.clone(), move next)
+    } else {
+        let v: Vec<u32> = [id]
+        m.insert(key.clone(), move v)
+    }
+}
+
+pub fn add_rule(mut e: Engine, move rule: Rule) {
+    let is_exc = rule.is_exception
+    let dom = rule.domain_anchor.clone()
+    let is_rx = rule.is_regex
+    let pat = rule.pattern.clone()
+    let id: u32 = if is_exc {
+        let idx = e.exceptions.len().to_u32()
+        e.exceptions.push(move rule)
+        idx
+    } else {
+        let idx = e.rules.len().to_u32()
+        e.rules.push(move rule)
+        idx
+    }
+    if !dom.is_empty() {
+        if is_exc {
+            push_map_id(mut e.exc_by_domain, dom, id)
+        } else {
+            push_map_id(mut e.block_by_domain, dom, id)
+        }
+        return
+    }
+    if !is_rx {
+        let tok = pick_index_token(pat)
+        if !tok.is_empty() {
+            if is_exc {
+                push_map_id(mut e.exc_by_token, tok, id)
+            } else {
+                push_map_id(mut e.block_by_token, tok, id)
+            }
+            return
+        }
+    }
+    if is_exc {
+        e.exc_generic.push(id)
+    } else {
+        e.block_generic.push(id)
+    }
+}
+
+pub fn add_filter_list(mut e: Engine, text: str) {
+    let data = std.bytes.of_str(text)
+    let at: u64 = 0
+    while at < data.len() {
+        let start = at
+        let end = std.bytes.next_line(data, mut at)
+        let line = std.text.from_utf8_lossy(data[start..end])
+        if parse_rule(line) is .Some(r) {
+            add_rule(mut e, move r)
+        }
+    }
+}
+
+pub fn build_engine(lists: Vec<str>, move psl: pluto_core.psl.Psl) -> Engine {
+    let e = empty_engine(move psl)
+    for i in 0..lists.len() {
+        if !lists[i].trim().is_empty() {
+            add_filter_list(mut e, lists[i])
+        }
+    }
+    e
+}
+
+fn domain_matches(host: str, domain: str) -> bool {
+    if host == domain {
+        return true
+    }
+    if host.len() > domain.len() && host.ends_with(domain) {
+        return host.byte(host.len() - domain.len() - 1) == '.'
+    }
+    false
+}
+
+fn domains_match(rule: Rule, source_host: str) -> bool {
+    if !rule.inc_domains.is_empty() {
+        let matched = false
+        for i in 0..rule.inc_domains.len() {
+            if domain_matches(source_host, rule.inc_domains[i]) {
+                matched = true
+                break
+            }
+        }
+        if !matched {
+            return false
+        }
+    }
+    for i in 0..rule.exc_domains.len() {
+        if domain_matches(source_host, rule.exc_domains[i]) {
+            return false
+        }
+    }
+    true
+}
+
+/// Match a wildcard pattern (`*` and `^`) starting at `url_pos` in `url_bytes`.
+fn match_glob_from(pat: [u8], p_start: u64, url: [u8], u_start: u64, anchor_end: bool) -> bool {
+    let pn = pat.len()
+    let un = url.len()
+    let pi = p_start
+    let ui = u_start
+    let star_p: u64 = pn + 1
+    let star_u: u64 = 0
+
+    while pi < pn {
+        let pc = pat[pi]
+        if pc == '*' {
+            pi += 1
+            while pi < pn && pat[pi] == '*' {
+                pi += 1
+            }
+            star_p = pi
+            star_u = ui
+            if pi == pn {
+                return true
+            }
+            continue
+        }
+        if pc == '^' {
+            if ui == un {
+                pi += 1
+                continue
+            }
+            if is_separator_byte(url[ui]) {
+                pi += 1
+                ui += 1
+                continue
+            }
+        } else if ui < un && url[ui] == pc {
+            pi += 1
+            ui += 1
+            continue
+        }
+        if star_p <= pn && star_u < un {
+            star_u += 1
+            ui = star_u
+            pi = star_p
+            continue
+        }
+        return false
+    }
+    if anchor_end {
+        return ui == un
+    }
+    true
+}
+
+/// Match pattern anywhere inside `url`, or anchored to start/domain.
+fn match_pattern(rule: Rule, url_raw: str, url_lower: str, host_start: u64) -> bool {
+    let target = if rule.match_case { url_raw } else { url_lower }
+    if rule.is_regex {
+        let opts = regex.CompileOptions {}
+        let m = regex.Matcher.compile(rule.pattern, opts) catch { regex.Refused { .. } => return false }
+        return regex.is_match(m, target)
+    }
+    let pat = std.bytes.of_str(rule.pattern)
+    let url = std.bytes.of_str(target)
+    if pat.is_empty() {
+        return true
+    }
+    if rule.anchor_start == ANCHOR_START {
+        return match_glob_from(pat, 0, url, 0, rule.anchor_end)
+    }
+    if rule.anchor_start == ANCHOR_DOMAIN {
+        // Must start at host_start or right after a '.' inside the host authority
+        let u = host_start
+        while u < url.len() {
+            let b = url[u]
+            if b == '/' || b == '?' || b == '#' {
+                break
+            }
+            if u == host_start || url[u - 1] == '.' {
+                if match_glob_from(pat, 0, url, u, rule.anchor_end) {
+                    return true
+                }
+            }
+            u += 1
+        }
+        return false
+    }
+    // Unanchored: scan candidate start positions matching first literal byte (if not `*`/`^`)
+    let first = pat[0]
+    if first == '*' || first == '^' {
+        for pos in 0..url.len() {
+            if match_glob_from(pat, 0, url, pos, rule.anchor_end) {
+                return true
+            }
+        }
+        return false
+    }
+    let pos: u64 = 0
+    while pos < url.len() {
+        let hit = std.bytes.find_byte(url, pos, url.len(), first)
+        if hit >= url.len() {
+            return false
+        }
+        if match_glob_from(pat, 0, url, hit, rule.anchor_end) {
+            return true
+        }
+        pos = hit + 1
+    }
+    false
+}
+
+fn rule_matches(
+    rule: Rule,
+    url_raw: str,
+    url_lower: str,
+    host_start: u64,
+    source_host: str,
+    is_third_party: bool,
+    type_bit: u32,
+) -> bool {
+    if (rule.type_mask & type_bit) == 0 {
+        return false
+    }
+    if rule.third_party == 1 && !is_third_party {
+        return false
+    }
+    if rule.third_party == -1 && is_third_party {
+        return false
+    }
+    if !rule.inc_domains.is_empty() || !rule.exc_domains.is_empty() {
+        if !domains_match(rule, source_host) {
+            return false
+        }
+    }
+    match_pattern(rule, url_raw, url_lower, host_start)
+}
+
+fn extract_host_start(url: str) -> u64 {
+    let sep = url.find("://") catch { NotFound {} => return 0 }
+    let after = sep + 3
+    // Skip optional userinfo@ before / ? #
+    let n = url.len()
+    let i = after
+    while i < n {
+        let b = url.byte(i)
+        if b == '/' || b == '?' || b == '#' {
+            return after
+        }
+        if b == '@' {
+            return i + 1
+        }
+        i += 1
+    }
+    after
+}
+
+fn extract_url_tokens(url_lower: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let seen: Set<str> = Set.new()
+    let data = std.bytes.of_str(url_lower)
+    let n = data.len()
+    let i: u64 = 0
+    while i < n {
+        while i < n && !is_token_byte(data[i]) {
+            i += 1
+        }
+        let start = i
+        while i < n && is_token_byte(data[i]) {
+            i += 1
+        }
+        if i - start >= 3 {
+            let tok = url_lower[start..i].clone()
+            if !is_stop_token(tok) && seen.insert(tok.clone()) {
+                out.push(move tok)
+            }
+        }
+    }
+    out
+}
+
+fn check_bucket_ids(
+    rules: Vec<Rule>,
+    ids: Vec<u32>,
+    url_raw: str,
+    url_lower: str,
+    host_start: u64,
+    source_host: str,
+    is_third_party: bool,
+    type_bit: u32,
+    want_important_only: bool,
+) -> Option<u32> {
+    for i in 0..ids.len() {
+        let id = ids[i]
+        let rule = rules[id.to_u64()]
+        if want_important_only && !rule.important {
+            continue
+        }
+        if rule_matches(rule, url_raw, url_lower, host_start, source_host, is_third_party, type_bit) {
+            return .Some(id)
+        }
+    }
+    .None
+}
+
+fn check_set(
+    rules: Vec<Rule>,
+    by_domain: Map<str, Vec<u32>>,
+    by_token: Map<str, Vec<u32>>,
+    generic: Vec<u32>,
+    req_host: str,
+    tokens: Vec<str>,
+    url_raw: str,
+    url_lower: str,
+    host_start: u64,
+    source_host: str,
+    is_third_party: bool,
+    type_bit: u32,
+) -> (bool, bool) {
+    let matched = false
+    let important = false
+
+    // 1. Domain suffixes of req_host
+    let suffix = req_host.clone()
+    let keep = true
+    while keep && !suffix.is_empty() {
+        if by_domain.lookup(suffix) is .Some(ids) {
+            if check_bucket_ids(rules, ids, url_raw, url_lower, host_start, source_host, is_third_party, type_bit, false) is .Some(id) {
+                matched = true
+                if rules[id.to_u64()].important {
+                    return (true, true)
+                }
+            }
+        }
+        let dot = suffix.find(".") catch { NotFound {} => suffix.len() }
+        if dot + 1 < suffix.len() {
+            suffix = suffix[dot + 1..suffix.len()].clone()
+        } else {
+            keep = false
+        }
+    }
+
+    // 2. Token buckets
+    for i in 0..tokens.len() {
+        if by_token.lookup(tokens[i]) is .Some(ids) {
+            if check_bucket_ids(rules, ids, url_raw, url_lower, host_start, source_host, is_third_party, type_bit, false) is .Some(id) {
+                matched = true
+                if rules[id.to_u64()].important {
+                    return (true, true)
+                }
+            }
+        }
+    }
+
+    // 3. Generic fallback (regex / short patterns)
+    if check_bucket_ids(rules, generic, url_raw, url_lower, host_start, source_host, is_third_party, type_bit, false) is .Some(id) {
+        matched = true
+        if rules[id.to_u64()].important {
+            important = true
+        }
+    }
+
+    (matched, important)
+}
+
+pub fn check_network_request(e: Engine, url: str, source_url: str, kind: str) -> bool {
+    if kind == "document" {
+        return false
+    }
+    let req_u = std.url.parse(url) catch { std.Malformed { .. } => return false }
+    if req_u.scheme != "http" && req_u.scheme != "https" && req_u.scheme != "ws" && req_u.scheme != "wss" {
+        return false
+    }
+    let req_host = req_u.host
+    let src_host = match try std.url.parse(source_url) {
+        .Ok(u) => u.host
+        .Err(_) => req_host.clone()
+    }
+    let req_dom = pluto_core.psl.registrable_domain(e.psl, req_host) ?? req_host.clone()
+    let src_dom = pluto_core.psl.registrable_domain(e.psl, src_host) ?? src_host.clone()
+    let is_third_party = req_dom != src_dom
+
+    let type_bit = kind_to_bit(kind)
+    let url_lower = std.text.ascii_lower_str(url)
+    let host_start = extract_host_start(url_lower)
+    let tokens = extract_url_tokens(url_lower)
+
+    let hit = check_set(
+        e.rules,
+        e.block_by_domain,
+        e.block_by_token,
+        e.block_generic,
+        req_host,
+        tokens,
+        url,
+        url_lower,
+        host_start,
+        src_host,
+        is_third_party,
+        type_bit,
+    )
+    if !hit.0 {
+        return false
+    }
+    if hit.1 {
+        // $important overrides exception rules
+        return true
+    }
+    let exc = check_set(
+        e.exceptions,
+        e.exc_by_domain,
+        e.exc_by_token,
+        e.exc_generic,
+        req_host,
+        tokens,
+        url,
+        url_lower,
+        host_start,
+        src_host,
+        is_third_party,
+        type_bit,
+    )
+    !exc.0
+}

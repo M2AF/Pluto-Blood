@@ -1,0 +1,107 @@
+namespace pluto_core.release
+
+pub const VERSION: str = "0.2.0"
+pub const LATEST: str = "https://api.github.com/repos/M2AF/Pluto/releases/latest"
+pub const DOWNLOADS: str = "https://github.com/M2AF/Pluto/releases/download/"
+pub const BY_HAND: str = "github.com/M2AF/Pluto/releases"
+pub const MAX_REPLY: u64 = 4194304
+pub const MAX_PROGRAM: u64 = 268435456
+
+@derive(std.Eq)
+pub struct Release {
+    pub version: str
+    pub url: str
+    pub sha256: str
+    pub size: u64
+}
+
+pub enum ReleaseError {
+    Msg { text: str }
+}
+
+pub fn parse_version_triplet(version: str) -> Option<(u64, u64, u64)> {
+    let parts = version.split(".")
+    if parts.len() != 3 {
+        return .None
+    }
+    let a = std.num.parse_u64(parts[0]) catch {
+        std.Malformed { .. } => return .None
+        std.Overflow { .. } => return .None
+    }
+    let b = std.num.parse_u64(parts[1]) catch {
+        std.Malformed { .. } => return .None
+        std.Overflow { .. } => return .None
+    }
+    let c = std.num.parse_u64(parts[2]) catch {
+        std.Malformed { .. } => return .None
+        std.Overflow { .. } => return .None
+    }
+    .Some((a, b, c))
+}
+
+fn is_newer_version(cand: (u64, u64, u64), curr: (u64, u64, u64)) -> bool {
+    if cand.0 != curr.0 {
+        return cand.0 > curr.0
+    }
+    if cand.1 != curr.1 {
+        return cand.1 > curr.1
+    }
+    cand.2 > curr.2
+}
+
+pub fn newer(
+    reply_json: str,
+    current: str,
+    downloads: str,
+    matches_file: |str, str| -> bool,
+) -> Option<Release> fails { ReleaseError } {
+    let c = std.json.Cursor.new(std.bytes.of_str(reply_json))
+    let tag_opt = c.opt_str("tag_name") catch {
+        std.json.Bad { .. } => fail .Msg { text: "GitHub's answer about updates made no sense." }
+    }
+    let .Some(tag) = tag_opt else {
+        fail .Msg { text: "GitHub's answer about updates made no sense." }
+    }
+    let version = if tag.starts_with("v") { tag[1..tag.len()].clone() } else { tag.clone() }
+    let .Some(v_num) = parse_version_triplet(version) else {
+        return .None
+    }
+    let .Some(c_num) = parse_version_triplet(current) else {
+        return .None
+    }
+    if !is_newer_version(v_num, c_num) {
+        return .None
+    }
+    let assets_opt = c.opt_field("assets") catch {
+        std.json.Bad { .. } => fail .Msg { text: "GitHub's answer about updates made no sense." }
+    }
+    if assets_opt is .Some(arr) {
+        let mut_arr = arr
+        let go = true
+        while go {
+            let next = mut_arr.next_elem() catch { std.json.Bad { .. } => .None }
+            let .Some(a) = next else {
+                go = false
+                continue
+            }
+            let name = (a.opt_str("name") ?? .None) ?? ""
+            let url = (a.opt_str("browser_download_url") ?? .None) ?? ""
+            let digest = (a.opt_str("digest") ?? .None) ?? ""
+            let size = (a.opt_u64("size") ?? .None) ?? 0
+            if digest.starts_with("sha256:") && matches_file(name, version) && url.starts_with(downloads) {
+                let sha = std.text.ascii_lower_str(digest[7..digest.len()].clone())
+                return .Some(Release {
+                    version: version.clone(),
+                    url: move url,
+                    sha256: move sha,
+                    size: size,
+                })
+            }
+        }
+    }
+    fail .Msg { text: "Pluto ${version} is out, but has to be downloaded by hand: ${BY_HAND}" }
+}
+
+pub fn matches_linux_deb(name: str, version: str) -> bool {
+    name == "pluto_${version}_amd64.deb"
+}

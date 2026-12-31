@@ -1,0 +1,11 @@
+namespace pluto_core.sleep_policy
+
+test "odd delays mean never" {
+    assert delay_ms(0.0).is_none()
+    assert delay_ms(-1.0).is_none()
+    assert delay_ms(1.0e300).is_none()
+    let half = delay_ms(0.5)
+    assert half is .Some(30000)
+    assert check_interval_ms(50) == 100
+    assert check_interval_ms(3600000) == 30000
+}

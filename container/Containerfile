@@ -1,0 +1,23 @@
+# Build and E2E test environment for Pluto Blood on Linux.
+# Ubuntu 24.04 provides glibc 2.39, clang-18, GTK 4.14, and WebKitGTK 6.0 (2.44),
+# so binaries built here run natively on both Ubuntu 24.04+ and Bazzite 45 / Fedora 45.
+FROM ubuntu:24.04
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential ca-certificates curl git pkg-config \
+    clang-18 lld-18 \
+    libgtk-4-dev libwebkitgtk-6.0-dev libsoup-3.0-dev libsecret-1-dev \
+    publicsuffix \
+    bubblewrap xdg-dbus-proxy dbus-x11 fonts-dejavu-core adwaita-icon-theme \
+    gstreamer1.0-plugins-good \
+    xvfb xdotool openbox imagemagick python3 x11-utils \
+    gnome-keyring at-spi2-core python3-gi gir1.2-atspi-2.0 \
+ && ln -sf /usr/bin/clang-18 /usr/local/bin/clang \
+ && ln -sf /usr/bin/clang++-18 /usr/local/bin/clang++ \
+ && ln -sf /usr/bin/lld-18 /usr/local/bin/lld \
+ && rm -rf /var/lib/apt/lists/*
+
+ENV BLOOD_CC=clang-18
+ENV PATH=/blood/bin:/usr/local/bin:/usr/bin:/bin
+WORKDIR /src

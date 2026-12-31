@@ -1,0 +1,148 @@
+namespace pluto_core.guard
+
+/// 128-bit FNV-1a hash split into (hi, lo) matching upstream src/guard.rs.
+@derive(Copy, std.Eq)
+pub struct Hash128 {
+    pub hi: u64
+    pub lo: u64
+}
+
+@overflow(wrap)
+pub fn fnv1a_128(host: str) -> Hash128 {
+    let hi: u64 = 0x6c62272e07bb0142
+    let lo: u64 = 0x62b821756295c58d
+    let prime_lo: u64 = 0x13b
+    let mask32: u64 = 0xffffffff
+    let n = host.len()
+    for i in 0..n {
+        let b = host.byte(i)
+        let lb = if b >= 'A' && b <= 'Z' { b + 32 } else { b }
+        lo = lo ^ lb.to_u64()
+        let lo_lo = lo & mask32
+        let lo_hi = lo >> 32
+        let p0 = lo_lo * prime_lo
+        let p1 = lo_hi * prime_lo + (p0 >> 32)
+        let next_lo = ((p1 & mask32) << 32) | (p0 & mask32)
+        let carry = p1 >> 32
+        let next_hi = hi * prime_lo + (lo << 24) + carry
+        hi = next_hi
+        lo = next_lo
+    }
+    Hash128 { hi, lo }
+}
+
+fn phishing_match(h: Hash128) -> bool {
+    let list: [Hash128; 9] = [
+        Hash128 { hi: 0x07b3585b1cea897b, lo: 0x77609629701821f1 },
+        Hash128 { hi: 0x5b0a18c4987a4488, lo: 0x2df23edda7b28419 },
+        Hash128 { hi: 0x4aef3339e33de9d1, lo: 0xcf27f7736e7f083f },
+        Hash128 { hi: 0x220b3b43109ecb31, lo: 0x9c1081980b2c117b },
+        Hash128 { hi: 0x07b19a4557d7fefa, lo: 0x16052df0f98a7611 },
+        Hash128 { hi: 0x3aacc1121d950fba, lo: 0xb56ff30db8049951 },
+        Hash128 { hi: 0xe4b5157fe32153ab, lo: 0xab8b262464036327 },
+        Hash128 { hi: 0x04b1c4d8224bd7f6, lo: 0x948a438461113411 },
+        Hash128 { hi: 0x38fa889d22cca21c, lo: 0x85e5dfd3b3f4248d },
+    ]
+    for i in 0..9u64 {
+        if list[i] == h {
+            return true
+        }
+    }
+    false
+}
+
+pub fn is_phishing(url: str) -> bool {
+    let u = std.url.parse(url) catch { std.Malformed { .. } => return false }
+    let host = u.host
+    while host.ends_with(".") {
+        host = host[0..host.len() - 1].clone()
+    }
+    let suffix = host
+    let go = true
+    while go && !suffix.is_empty() {
+        if phishing_match(fnv1a_128(suffix)) {
+            return true
+        }
+        let dot = suffix.find(".") catch { NotFound {} => suffix.len() }
+        if dot + 1 < suffix.len() {
+            suffix = suffix[dot + 1..suffix.len()].clone()
+        } else {
+            go = false
+        }
+    }
+    false
+}
+
+pub fn site_host(url: str) -> Option<str> {
+    let u = std.url.parse(url) catch { std.Malformed { .. } => return .None }
+    if u.scheme != "http" && u.scheme != "https" {
+        return .None
+    }
+    let host = std.text.ascii_lower_str(u.host)
+    while host.ends_with(".") {
+        host = host[0..host.len() - 1].clone()
+    }
+    let labels = host.split(".")
+    if labels.len() < 2 {
+        return .None
+    }
+    for i in 0..labels.len() {
+        let l = labels[i]
+        if l.is_empty() {
+            return .None
+        }
+        for j in 0..l.len() {
+            let b = l.byte(j)
+            let ok = (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '-'
+            if !ok {
+                return .None
+            }
+        }
+    }
+    .Some(move host)
+}
+
+fn is_http(url: str) -> bool {
+    let u = std.url.parse(url) catch { std.Malformed { .. } => return false }
+    u.scheme == "http" || u.scheme == "https"
+}
+
+pub fn source_url(referrer: str, tab_url: str, url: str) -> str {
+    if is_http(referrer) {
+        return referrer.clone()
+    }
+    if is_http(tab_url) {
+        return tab_url.clone()
+    }
+    url.clone()
+}
+
+pub fn should_block(engine: Option<pluto_core.adblock.Engine>, url: str, source: str, kind: str) -> bool {
+    let .Some(e) = engine else {
+        return false
+    }
+    pluto_core.adblock.check_network_request(e, url, source, kind)
+}
+
+pub struct GuardPolicy {
+    pub enabled: bool
+    pub exceptions: Set<str>
+}
+
+pub fn check_with_policy(
+    policy: GuardPolicy,
+    engine: Option<pluto_core.adblock.Engine>,
+    url: str,
+    referrer: str,
+    tab_url: str,
+    kind: str,
+) -> bool {
+    if !policy.enabled {
+        return false
+    }
+    let top = site_host(tab_url) ?? (site_host(referrer) ?? "")
+    if !top.is_empty() && policy.exceptions.contains(top) {
+        return false
+    }
+    should_block(engine, url, source_url(referrer, tab_url, url), kind)
+}

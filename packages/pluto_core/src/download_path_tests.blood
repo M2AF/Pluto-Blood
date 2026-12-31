@@ -1,0 +1,21 @@
+namespace pluto_core.download_path
+
+test "downloads stay in their folder and never overwrite" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/dl")?
+        assert free_path("/dl", "../../etc/passwd", []) == "/dl/passwd"
+        assert free_path("/dl", "..", []) == "/dl/download"
+        std.sys.write_text("/dl/a.tar", "")?
+        let first = free_path("/dl", "a.tar", [])
+        assert first == "/dl/a (1).tar"
+        assert free_path("/dl", "a.tar", [first]) == "/dl/a (2).tar"
+    }
+}
+
+test "sizes read well" {
+    assert format_size(0) == "0 bytes"
+    assert format_size(999) == "999 bytes"
+    assert format_size(1000) == "1.0 KB"
+    assert format_size(52000) == "51 KB"
+    assert format_size(3000000) == "2.9 MB"
+}

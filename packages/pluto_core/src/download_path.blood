@@ -1,0 +1,56 @@
+namespace pluto_core.download_path
+
+pub fn format_size(bytes: u64) -> str {
+    let units = ["bytes", "KB", "MB", "GB", "TB"]
+    let n = bytes.to_f64()
+    let unit: u64 = 0
+    while n >= 1000.0 && unit < 4 {
+        n = n / 1024.0
+        unit += 1
+    }
+    if unit == 0 {
+        return "${bytes} bytes"
+    }
+    if n < 10.0 {
+        let tenths = (n * 10.0 + 0.5).to_u64()
+        let whole = tenths / 10
+        let frac = tenths % 10
+        return "${whole}.${frac} ${units[unit]}"
+    }
+    let rounded = (n + 0.5).to_u64()
+    "${rounded} ${units[unit]}"
+}
+
+/// Extract safe last filename component, rejecting directory traversal and empty/dot names.
+pub fn safe_filename(raw: str) -> str {
+    let normalized = raw.replace("\\", "/")
+    let parts = normalized.split("/")
+    let last = if parts.len() > 0 { parts[parts.len() - 1] } else { "" }
+    let trimmed = last.trim()
+    if trimmed.is_empty() || trimmed == "." || trimmed == ".." {
+        return "download"
+    }
+    trimmed
+}
+
+fn split_stem_ext(name: str) -> (str, str) {
+    let dot = std.text.rfind(name, ".") catch { NotFound {} => return (name.clone(), "") }
+    if dot == 0 {
+        return (name.clone(), "")
+    }
+    (name[0..dot].clone(), name[dot..name.len()].clone())
+}
+
+pub fn free_path(dir: str, suggested: str, taken: Vec<str>) -> str needs { std.sys.Fs } {
+    let name = safe_filename(suggested)
+    let pair = split_stem_ext(name)
+    let stem = pair.0
+    let ext = pair.1
+    let candidate = std.path.join(dir, name)
+    let n: u64 = 1
+    while (std.sys.Fs.exists(candidate) ?? false) || taken.contains(candidate) {
+        candidate = std.path.join(dir, "${stem} (${n})${ext}")
+        n += 1
+    }
+    candidate
+}

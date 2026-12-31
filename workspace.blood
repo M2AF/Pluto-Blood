@@ -1,0 +1,8 @@
+Workspace {
+    members: [
+        "packages/pluto_core",
+        "packages/pluto_gtk",
+        "packages/pluto_guard",
+        "packages/pluto_app",
+    ]
+}

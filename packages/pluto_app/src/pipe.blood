@@ -1,0 +1,85 @@
+namespace pluto_app.pipe
+
+const MAX_LINE: u64 = 16777216
+
+@overflow(wrap)
+fn fnv1a_64(s: str) -> u64 {
+    let h: u64 = 0xcbf29ce484222325
+    let prime: u64 = 0x100000001b3
+    for i in 0..s.len() {
+        h = (h ^ s.byte(i).to_u64()) * prime
+    }
+    h
+}
+
+fn hex16(v: u64) -> str {
+    let out = std.bytes.Bytes.with_capacity(16)
+    let shift: u64 = 60
+    for _ in 0..16u64 {
+        let nib = (v >> shift) & 15
+        out.push_byte(std.enc.hex_digit_lower(nib))
+        if shift >= 4 {
+            shift -= 4
+        }
+    }
+    out.to_str() ?? "0000000000000000"
+}
+
+pub fn socket_path(profile: str) -> str needs { std.sys.Env } {
+    if std.sys.Env.var("XDG_RUNTIME_DIR") is .Some(dir) && !dir.is_empty() {
+        let norm = std.path.normalize(profile)
+        let h = hex16(fnv1a_64(norm))
+        return std.path.join(std.path.join(dir, "pluto"), "agents-${h}.sock")
+    }
+    std.path.join(profile, "agents.sock")
+}
+
+pub enum PipeError {
+    NotFound
+    PermissionDenied
+    Io { msg: str }
+}
+
+pub fn ask(profile: str, line: str) -> str needs { std.sys.Env, pluto_gtk.GtkSys } fails { PipeError } {
+    let path = socket_path(profile)
+    let fd: i32 = provide { std.mem.Arena } {
+        pluto_gtk.GtkSys.ipc_connect(pluto_gtk.cstr(path))
+    }
+    if fd == -2 {
+        fail .NotFound
+    }
+    if fd == -3 {
+        fail .PermissionDenied
+    }
+    if fd < 0 {
+        fail .Io { msg: "Could not connect to Pluto socket" }
+    }
+    defer pluto_gtk.GtkSys.ipc_close(fd)
+    let payload = "${line}\n"
+    let bytes = std.bytes.of_str(payload)
+    if !pluto_gtk.GtkSys.ipc_write_all(fd, bytes, bytes.len()) {
+        fail .Io { msg: "Failed writing request to Pluto" }
+    }
+    let buf = std.bytes.Bytes.zeroed(MAX_LINE)
+    let n = pluto_gtk.GtkSys.ipc_read_line(fd, mut buf.slice_mut(0, MAX_LINE), MAX_LINE)
+    if n <= 0 {
+        fail .Io { msg: "Pluto closed the connection before answering" }
+    }
+    std.text.from_utf8_lossy(buf.view_of()[0..n.to_u64()])
+}
+
+pub fn read_client_line(fd: i32) -> Option<str> needs { pluto_gtk.GtkSys } {
+    let buf = std.bytes.Bytes.zeroed(1048576)
+    let n = pluto_gtk.GtkSys.ipc_read_line(fd, mut buf.slice_mut(0, 1048576), 1048576)
+    if n <= 0 {
+        return .None
+    }
+    .Some(std.text.from_utf8_lossy(buf.view_of()[0..n.to_u64()]))
+}
+
+pub fn write_client_reply(fd: i32, json_line: str) needs { pluto_gtk.GtkSys } {
+    let payload = "${json_line}\n"
+    let bytes = std.bytes.of_str(payload)
+    let _ = pluto_gtk.GtkSys.ipc_write_all(fd, bytes, bytes.len())
+    pluto_gtk.GtkSys.ipc_close(fd)
+}

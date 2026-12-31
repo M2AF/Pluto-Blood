@@ -1,0 +1,171 @@
+namespace pluto_guard
+
+pub extern service GuardSys {
+    @c_symbol("pluto_guard_cb_settings") fn cb_settings() -> std.ffi.CFn<fn(bool, Option<std.ffi.CStr>) -> ()>
+    @c_symbol("pluto_guard_cb_page_created") fn cb_page_created() -> std.ffi.CFn<fn() -> bool>
+    @c_symbol("pluto_guard_cb_send_request") fn cb_send_request() -> std.ffi.CFn<fn(Option<std.ffi.CStr>, Option<std.ffi.CStr>, Option<std.ffi.CStr>, Option<std.ffi.CStr>, Option<std.ffi.CStr>, Option<std.ffi.CStr>) -> bool>
+
+    fn init_hooks(
+        extension: Option<std.ffi.MutPtr<u8>>,
+        settings: Option<std.ffi.MutPtr<u8>>,
+        on_settings: std.ffi.CFn<fn(bool, Option<std.ffi.CStr>) -> ()>,
+        on_page: std.ffi.CFn<fn() -> bool>,
+        on_req: std.ffi.CFn<fn(Option<std.ffi.CStr>, Option<std.ffi.CStr>, Option<std.ffi.CStr>, Option<std.ffi.CStr>, Option<std.ffi.CStr>, Option<std.ffi.CStr>) -> bool>,
+    ) = "pluto_guard_init_hooks"
+
+    fn self_dir(@ptr mut out: [u8], cap: u64) -> u64 = "pluto_guard_self_dir"
+    fn set_box(id: u64) = "pluto_guard_set_box"
+    fn get_box() -> u64 = "pluto_guard_get_box"
+}
+
+struct PluginState {
+    enabled: bool
+    exceptions: Set<str>
+    engine: Option<pluto_core.adblock.Engine>
+}
+
+fn cstr_to_s(opt: Option<std.ffi.CStr>) -> str {
+    let .Some(cs) = opt else { return "" }
+    cs.to_str() catch { std.Malformed { .. } => "" }
+}
+
+fn load_engine_from_dir(dir: str) -> Option<pluto_core.adblock.Engine> needs { std.sys.Fs } {
+    if dir.is_empty() {
+        return .None
+    }
+    let mg = std.path.join(dir, "magic-guard")
+    let psl_path = std.path.join(std.path.join(dir, "psl"), "public_suffix_list.dat")
+    let psl_text = std.sys.Fs.read_text(psl_path) catch {
+        std.sys.IoError { .. } => ""
+        std.Malformed { .. } => ""
+    }
+    let psl = if !psl_text.is_empty() {
+        pluto_core.psl.parse(psl_text)
+    } else {
+        pluto_core.psl.builtin_minimal()
+    }
+    let lists: Vec<str> = []
+    let names = ["easylist.txt", "easyprivacy.txt", "magicmoney-unbreak.txt"]
+    for i in 0..3u64 {
+        let p = std.path.join(mg, names[i])
+        let text = std.sys.Fs.read_text(p) catch {
+            std.sys.IoError { .. } => ""
+            std.Malformed { .. } => ""
+        }
+        if !text.is_empty() {
+            lists.push(move text)
+        }
+    }
+    if lists.is_empty() {
+        return .None
+    }
+    .Some(pluto_core.adblock.build_engine(lists, move psl))
+}
+
+@c_fn("pluto_guard_cb_settings")
+pub fn on_settings(enabled: bool, exceptions_nl: Option<std.ffi.CStr>) {
+    provide { GuardSys } {
+        let box_id = GuardSys.get_box()
+        if box_id == 0 {
+            return
+        }
+        let raw = cstr_to_s(exceptions_nl)
+        let _ = std.hot.try_with_box_mut<PluginState, ()>(box_id) { mut st =>
+            st.enabled = enabled
+            st.exceptions = Set.new()
+            if !raw.is_empty() {
+                let parts = raw.split("\n")
+                for i in 0..parts.len() {
+                    let h = parts[i].trim()
+                    if !h.is_empty() {
+                        let _ = st.exceptions.insert(move h)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@c_fn("pluto_guard_cb_page_created")
+pub fn on_page_created() -> bool {
+    provide { GuardSys } {
+        let box_id = GuardSys.get_box()
+        if box_id == 0 {
+            return false
+        }
+        std.hot.try_with_box<PluginState, bool>(box_id) { st =>
+            st.engine.is_some()
+        } ?? false
+    }
+}
+
+@c_fn("pluto_guard_cb_send_request")
+pub fn on_send_request(
+    url_c: Option<std.ffi.CStr>,
+    page_c: Option<std.ffi.CStr>,
+    dest_c: Option<std.ffi.CStr>,
+    mode_c: Option<std.ffi.CStr>,
+    accept_c: Option<std.ffi.CStr>,
+    referer_c: Option<std.ffi.CStr>,
+) -> bool {
+    provide { GuardSys } {
+        let box_id = GuardSys.get_box()
+        if box_id == 0 {
+            return false
+        }
+        let url = cstr_to_s(url_c)
+        let page_url = cstr_to_s(page_c)
+        let dest = cstr_to_s(dest_c)
+        let mode = cstr_to_s(mode_c)
+        let accept = cstr_to_s(accept_c)
+        let referer = cstr_to_s(referer_c)
+        let kinds = pluto_core.kind.of(dest, mode, accept, url == page_url)
+        std.hot.try_with_box<PluginState, bool>(box_id) { st =>
+            if !st.enabled {
+                return false
+            }
+            let top = pluto_core.guard.site_host(page_url) ?? (pluto_core.guard.site_host(referer) ?? "")
+            if !top.is_empty() && st.exceptions.contains(top) {
+                return false
+            }
+            let .Some(engine) = st.engine else {
+                return false
+            }
+            let src = pluto_core.guard.source_url(referer, page_url, url)
+            for i in 0..kinds.len() {
+                if pluto_core.adblock.check_network_request(engine, url, src, kinds[i]) {
+                    return true
+                }
+            }
+            false
+        } ?? false
+    }
+}
+
+@export("webkit_web_process_extension_initialize_with_user_data")
+pub fn initialize_extension(
+    extension: Option<std.ffi.MutPtr<u8>>,
+    settings: Option<std.ffi.MutPtr<u8>>,
+) {
+    provide { std.sys.Host, GuardSys } {
+        let buf = std.bytes.Bytes.zeroed(4096)
+        let n = GuardSys.self_dir(mut buf.slice_mut(0, 4096), 4096)
+        let cap = if n > 4096 { 4096 } else { n }
+        let dir = if cap > 0 { std.text.from_utf8_lossy(buf.view_of()[0..cap]) } else { "" }
+        let engine = load_engine_from_dir(dir)
+        let state = PluginState {
+            enabled: true,
+            exceptions: Set.new(),
+            engine: move engine,
+        }
+        let box_id = std.hot.box_new(move state)
+        GuardSys.set_box(box_id)
+        GuardSys.init_hooks(
+            extension,
+            settings,
+            GuardSys.cb_settings(),
+            GuardSys.cb_page_created(),
+            GuardSys.cb_send_request(),
+        )
+    }
+}

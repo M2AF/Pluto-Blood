@@ -1,0 +1,389 @@
+namespace pluto_core.vault
+
+@derive(std.Eq, std.Json)
+pub struct Login {
+    pub id: u32
+    pub site: str
+    pub username: str
+    pub password: str
+    pub note: str
+}
+
+@derive(std.Eq, std.Json)
+pub struct LoginInfo {
+    pub id: u32
+    pub site: str
+    pub username: str
+}
+
+@derive(std.Eq)
+pub struct Imported {
+    pub added: u64
+    pub differing: u64
+    pub known: u64
+    pub skipped: u64
+}
+
+@derive(std.Eq)
+pub struct Row {
+    pub site: str
+    pub username: str
+    pub password: str
+    pub note: str
+}
+
+pub struct Logins {
+    pub next_id: u32
+    pub items: Vec<Login>
+    pub never: Set<str>
+}
+
+pub fn empty_logins() -> Logins {
+    Logins {
+        next_id: 0,
+        items: [],
+        never: Set.new(),
+    }
+}
+
+pub fn encode_logins(l: Logins) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"next_id\":")
+    out.push_u64(l.next_id.to_u64())
+    out.push_str(",\"items\":")
+    out.push_str(std.json.encode(l.items))
+    out.push_str(",\"never\":[")
+    let nevers = l.never.items_view().to_vec()
+    nevers.sort()
+    for i in 0..nevers.len() {
+        if i > 0 {
+            out.push_str(",")
+        }
+        out.push_str(std.json.encode(nevers[i]))
+    }
+    out.push_str("]}")
+    out.to_str() ?? "{}"
+}
+
+pub fn decode_logins(raw: str) -> Logins fails { std.json.Bad } {
+    let c = std.json.Cursor.new(std.bytes.of_str(raw))
+    // Validate top-level is object
+    let _ = c.raw()?
+    let out = empty_logins()
+    if c.opt_u64("next_id")? is .Some(n) {
+        out.next_id = n.to_u32()
+    }
+    if c.opt_field("items")? is .Some(arr) {
+        let mut_arr = arr
+        let go = true
+        while go {
+            if mut_arr.next_elem()? is .Some(elem) {
+                let id = (elem.opt_u64("id")? ?? 0).to_u32()
+                let site = elem.opt_str("site")? ?? ""
+                let username = elem.opt_str("username")? ?? ""
+                let password = elem.opt_str("password")? ?? ""
+                let note = elem.opt_str("note")? ?? ""
+                out.items.push(Login { id, site, username, password, note })
+            } else {
+                go = false
+            }
+        }
+    }
+    if c.opt_field("never")? is .Some(arr) {
+        let mut_arr = arr
+        let go = true
+        while go {
+            if mut_arr.next_elem()? is .Some(elem) {
+                let host = elem.as_str()?
+                let _ = out.never.insert(move host)
+            } else {
+                go = false
+            }
+        }
+    }
+    out
+}
+
+pub fn get_login(l: Logins, id: u32) -> Option<Login> {
+    for i in 0..l.items.len() {
+        let item = l.items[i]
+        if item.id == id {
+            return .Some(Login {
+                id: item.id,
+                site: item.site.clone(),
+                username: item.username.clone(),
+                password: item.password.clone(),
+                note: item.note.clone(),
+            })
+        }
+    }
+    .None
+}
+
+pub fn infos(l: Logins) -> Vec<LoginInfo> {
+    let out: Vec<LoginInfo> = []
+    for i in 0..l.items.len() {
+        let item = l.items[i]
+        out.push(LoginInfo {
+            id: item.id,
+            site: item.site.clone(),
+            username: item.username.clone(),
+        })
+    }
+    out
+}
+
+fn add_row(mut l: Logins, row: Row) {
+    l.next_id += 1
+    l.items.push(Login {
+        id: l.next_id,
+        site: row.site.clone(),
+        username: row.username.clone(),
+        password: row.password.clone(),
+        note: row.note.clone(),
+    })
+}
+
+pub fn save(mut l: Logins, site: str, username: str, password: str) {
+    let found = false
+    for i in 0..l.items.len() {
+        if l.items[i].site == site && l.items[i].username == username {
+            l.items[i].password = password.clone()
+            found = true
+        }
+    }
+    if !found {
+        add_row(mut l, Row {
+            site: site.clone(),
+            username: username.clone(),
+            password: password.clone(),
+            note: "",
+        })
+    }
+}
+
+pub fn import_rows(mut l: Logins, rows: Vec<Row>, skipped: u64) -> Imported {
+    let res = Imported { added: 0, differing: 0, known: 0, skipped }
+    for i in 0..rows.len() {
+        let row = rows[i]
+        let has_same_pair = false
+        let exact_known = false
+        for j in 0..l.items.len() {
+            let existing = l.items[j]
+            if existing.site == row.site && existing.username == row.username {
+                has_same_pair = true
+                if existing.password == row.password {
+                    exact_known = true
+                }
+            }
+        }
+        if exact_known {
+            res.known += 1
+            continue
+        }
+        res.added += 1
+        if has_same_pair {
+            res.differing += 1
+        }
+        add_row(mut l, row)
+    }
+    res
+}
+
+pub fn origin(url: str) -> Option<str> {
+    let u = std.url.parse(url) catch { std.Malformed { .. } => return .None }
+    if u.scheme != "http" && u.scheme != "https" {
+        return .None
+    }
+    .Some(u.origin())
+}
+
+pub fn site(text: str) -> str {
+    let t = text.trim()
+    let has_ws = t.contains(" ") || t.contains("\t") || t.contains("\n") || t.contains("\r")
+    let bare = !t.contains("://") && t.contains(".") && !has_ws
+    let full = if bare { "https://${t}" } else { t.clone() }
+    origin(full) ?? t
+}
+
+pub fn fits(psl: pluto_core.psl.Psl, saved_site: str, page: str) -> bool {
+    let .Some(page_origin) = origin(page) else {
+        return false
+    }
+    if saved_site == page_origin {
+        return true
+    }
+    let ua = std.url.parse(saved_site) catch { std.Malformed { .. } => return false }
+    let ub = std.url.parse(page_origin) catch { std.Malformed { .. } => return false }
+    if ua.scheme != "https" || ub.scheme != "https" {
+        return false
+    }
+    let oa = pluto_core.psl.registrable_domain(psl, ua.host)
+    let ob = pluto_core.psl.registrable_domain(psl, ub.host)
+    if oa is .Some(a) && ob is .Some(b) {
+        return a == b
+    }
+    false
+}
+
+pub enum ExportError {
+    Msg { text: str }
+}
+
+fn parse_csv(text: str) -> Vec<Vec<str>> fails { ExportError } {
+    let rows: Vec<Vec<str>> = []
+    let row: Vec<str> = []
+    let field = std.bytes.Bytes.new()
+    let quoted = false
+    let data = std.bytes.of_str(text)
+    let n = data.len()
+    let i: u64 = 0
+    while i < n {
+        let b = data[i]
+        if b == '"' {
+            if quoted {
+                if i + 1 < n && data[i + 1] == '"' {
+                    field.push_byte('"')
+                    i += 2
+                    continue
+                }
+                quoted = false
+                i += 1
+                continue
+            } else if field.is_empty() {
+                quoted = true
+                i += 1
+                continue
+            }
+        }
+        if quoted {
+            field.push_byte(b)
+            i += 1
+            continue
+        }
+        if b == ',' {
+            let s = field.to_str() catch { std.Malformed { .. } => "" }
+            row.push(move s)
+            field.clear()
+            i += 1
+            continue
+        }
+        if b == '\r' && i + 1 < n && data[i + 1] == '\n' {
+            i += 1
+            continue
+        }
+        if b == '\n' || b == '\r' {
+            let s = field.to_str() catch { std.Malformed { .. } => "" }
+            row.push(move s)
+            field.clear()
+            if has_nonempty(row) {
+                rows.push(move row)
+            }
+            row = []
+            i += 1
+            continue
+        }
+        field.push_byte(b)
+        i += 1
+    }
+    if quoted {
+        fail .Msg { text: "The file ends in the middle of an entry, so it may be incomplete." }
+    }
+    if !field.is_empty() || !row.is_empty() {
+        let s = field.to_str() catch { std.Malformed { .. } => "" }
+        row.push(move s)
+        if has_nonempty(row) {
+            rows.push(move row)
+        }
+    }
+    rows
+}
+
+fn has_nonempty(row: Vec<str>) -> bool {
+    for i in 0..row.len() {
+        if !row[i].is_empty() {
+            return true
+        }
+    }
+    false
+}
+
+fn find_column(header: Vec<str>, names: Vec<str>) -> Option<u64> {
+    for i in 0..names.len() {
+        for j in 0..header.len() {
+            if header[j] == names[i] {
+                return .Some(j)
+            }
+        }
+    }
+    .None
+}
+
+fn cell_at(row: Vec<str>, idx: Option<u64>) -> str {
+    let .Some(i) = idx else { return "" }
+    if i < row.len() { row[i].clone() } else { "" }
+}
+
+pub fn parse_export(bytes: [u8]) -> (Vec<Row>, u64) fails { ExportError } {
+    let text = std.text.from_utf8_slice(bytes) catch {
+        std.Malformed { .. } => fail .Msg { text: "This is not a UTF-8 text file. Choose the CSV file your browser exported." }
+    }
+    // Strip UTF-8 BOM (EF BB BF) if present
+    let clean = if text.len() >= 3 && text.byte(0) == 239 && text.byte(1) == 187 && text.byte(2) == 191 {
+        text[3..text.len()].clone()
+    } else {
+        text
+    }
+    let rows = parse_csv(clean)?
+    if rows.is_empty() {
+        fail .Msg { text: "This file has no url, username and password columns, so it is not a password export." }
+    }
+    let header: Vec<str> = []
+    for i in 0..rows[0].len() {
+        header.push(std.text.ascii_lower_str(rows[0][i].trim()))
+    }
+    let url_col = find_column(header, ["url", "login_uri", "website"])
+    let user_col = find_column(header, ["username", "login_username"])
+    let pass_col = find_column(header, ["password", "login_password"])
+    if url_col.is_none() || user_col.is_none() || pass_col.is_none() {
+        fail .Msg { text: "This file has no url, username and password columns, so it is not a password export." }
+    }
+    let title_col = find_column(header, ["name", "title"])
+    let note_col = find_column(header, ["note", "notes", "extra"])
+    let otp_col = find_column(header, ["otpauth", "totp", "login_totp"])
+    let skipped: u64 = 0
+    let out: Vec<Row> = []
+    for i in 1..rows.len() {
+        let row = rows[i]
+        let password = cell_at(row, pass_col)
+        if password.is_empty() {
+            skipped += 1
+            continue
+        }
+        let u = cell_at(row, url_col)
+        let t = cell_at(row, title_col)
+        let address = if !u.trim().is_empty() {
+            u
+        } else if !t.trim().is_empty() {
+            t
+        } else {
+            "(no site)"
+        }
+        let n1 = cell_at(row, note_col)
+        let n2 = cell_at(row, otp_col)
+        let note = if !n1.is_empty() && !n2.is_empty() {
+            "${n1}\n${n2}"
+        } else if !n1.is_empty() {
+            n1
+        } else {
+            n2
+        }
+        out.push(Row {
+            site: site(address),
+            username: cell_at(row, user_col),
+            password: move password,
+            note: move note,
+        })
+    }
+    (out, skipped)
+}

@@ -1,0 +1,255 @@
+namespace pluto_app
+
+extern service AppCbs {
+    @c_symbol("pluto_cb_cmdline") fn cmdline() -> std.ffi.CFn<fn(u64, std.ffi.MutPtr<u8>, Option<std.ffi.CStr>) -> i32>
+    @c_symbol("pluto_cb_action") fn action() -> std.ffi.CFn<fn(u64, u64, i64, i64, Option<std.ffi.CStr>) -> ()>
+    @c_symbol("pluto_cb_pointer") fn pointer() -> std.ffi.CFn<fn(u64, i32, f64, f64) -> ()>
+    @c_symbol("pluto_cb_key") fn key() -> std.ffi.CFn<fn(u64, u64, u32, u32) -> i32>
+    @c_symbol("pluto_cb_web") fn web() -> std.ffi.CFn<fn(u64, u32, i32, i64, i64, Option<std.ffi.CStr>, Option<std.ffi.MutPtr<u8>>) -> i64>
+    @c_symbol("pluto_cb_uri") fn uri() -> std.ffi.CFn<fn(u64, std.ffi.MutPtr<u8>, Option<std.ffi.CStr>) -> ()>
+    @c_symbol("pluto_cb_http_done") fn http_done() -> std.ffi.CFn<fn(u64, u64, i32, Option<std.ffi.Ptr<u8>>, u64, Option<std.ffi.CStr>) -> ()>
+    @c_symbol("pluto_cb_http_progress") fn http_progress() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>
+    @c_symbol("pluto_cb_ipc_conn") fn ipc_conn() -> std.ffi.CFn<fn(u64, i32) -> ()>
+}
+
+struct RootHolder {
+    app: Option<pluto_app.app.App>
+    restart_exe: str
+}
+
+@c_fn("pluto_cb_cmdline")
+pub fn on_cmdline(ctx: u64, gtk_app: std.ffi.MutPtr<u8>, args_c: Option<std.ffi.CStr>) -> i32 {
+    provide { std.sys.Host, pluto_gtk.GtkSys, AppCbs } {
+        let raw = pluto_gtk.cstr_opt_to_str(args_c)
+        let show_bar = false
+        let urls: Vec<str> = []
+        if !raw.is_empty() {
+            let parts = raw.split("\n")
+            for i in 0..parts.len() {
+                let a = parts[i].trim()
+                if a == "--show-bar" {
+                    show_bar = true
+                } else {
+                    let low = std.text.ascii_lower_str(a)
+                    if low.starts_with("https://") || low.starts_with("http://") {
+                        urls.push(move a)
+                    }
+                }
+            }
+        }
+        std.hot.try_with_box_mut<RootHolder, i32>(ctx) { mut holder =>
+            let taken = std.mem.replace(mut holder.app, .None)
+            match move taken {
+                .Some(existing) => {
+                    let app = existing
+                    for i in 0..urls.len() {
+                        let _ = pluto_app.app.open_tab(mut app, urls[i], true, false)
+                    }
+                    pluto_gtk.GtkSys.window_present(app.window)
+                    holder.app = .Some(move app)
+                    0
+                }
+                .None => {
+                    match try pluto_app.app.create_app(gtk_app, ctx, show_bar, urls, AppCbs.ipc_conn()) {
+                        .Ok(created) => {
+                            holder.app = .Some(move created)
+                            0
+                        }
+                        .Err(_) => {
+                            std.sys.Stdio.eprintln("Pluto could not start.")
+                            1
+                        }
+                    }
+                }
+            }
+        } ?? 1
+    }
+}
+
+@c_fn("pluto_cb_action")
+pub fn on_action(ctx: u64, tag: u64, a0: i64, a1: i64, text_c: Option<std.ffi.CStr>) {
+    provide { std.sys.Host, pluto_gtk.GtkSys, AppCbs } {
+        let text = pluto_gtk.cstr_opt_to_str(text_c)
+        let _ = std.hot.try_with_box_mut<RootHolder, ()>(ctx) { mut holder =>
+            let taken = std.mem.replace(mut holder.app, .None)
+            if move taken is .Some(app_in) {
+                let app = app_in
+                pluto_app.app.handle_action(mut app, tag, a0, a1, text, AppCbs.ipc_conn())
+                if app.want_restart {
+                    holder.restart_exe = app.self_exe.clone()
+                }
+                holder.app = .Some(move app)
+            }
+        }
+    }
+}
+
+@c_fn("pluto_cb_pointer")
+pub fn on_pointer(ctx: u64, kind: i32, x: f64, y: f64) {
+    provide { std.sys.Host, pluto_gtk.GtkSys } {
+        let _ = std.hot.try_with_box_mut<RootHolder, ()>(ctx) { mut holder =>
+            let taken = std.mem.replace(mut holder.app, .None)
+            if move taken is .Some(app_in) {
+                let app = app_in
+                pluto_app.app.handle_pointer(mut app, kind, x, y)
+                holder.app = .Some(move app)
+            }
+        }
+    }
+}
+
+@c_fn("pluto_cb_key")
+pub fn on_key(ctx: u64, tag: u64, keyval: u32, mods: u32) -> i32 {
+    provide { std.sys.Host, pluto_gtk.GtkSys } {
+        std.hot.try_with_box_mut<RootHolder, i32>(ctx) { mut holder =>
+            let taken = std.mem.replace(mut holder.app, .None)
+            match move taken {
+                .Some(app_in) => {
+                    let app = app_in
+                    let r = pluto_app.app.handle_key(mut app, tag, keyval, mods)
+                    holder.app = .Some(move app)
+                    r
+                }
+                .None => 0
+            }
+        } ?? 0
+    }
+}
+
+@c_fn("pluto_cb_web")
+pub fn on_web(
+    ctx: u64,
+    tab_id: u32,
+    kind: i32,
+    a0: i64,
+    a1: i64,
+    text_c: Option<std.ffi.CStr>,
+    obj: Option<std.ffi.MutPtr<u8>>,
+) -> i64 {
+    provide { std.sys.Host, pluto_gtk.GtkSys } {
+        let text = pluto_gtk.cstr_opt_to_str(text_c)
+        std.hot.try_with_box_mut<RootHolder, i64>(ctx) { mut holder =>
+            let taken = std.mem.replace(mut holder.app, .None)
+            match move taken {
+                .Some(app_in) => {
+                    let app = app_in
+                    let r = pluto_app.app.handle_web_event(mut app, tab_id, kind, a0, a1, text, obj)
+                    holder.app = .Some(move app)
+                    r
+                }
+                .None => 0
+            }
+        } ?? 0
+    }
+}
+
+@c_fn("pluto_cb_uri")
+pub fn on_uri(ctx: u64, req: std.ffi.MutPtr<u8>, _uri: Option<std.ffi.CStr>) {
+    provide { std.sys.Host, pluto_gtk.GtkSys } {
+        let ui_dir = std.hot.try_with_box<RootHolder, str>(ctx) { holder =>
+            if holder.app is .Some(app) { app.assets_ui_dir.clone() } else { "" }
+        } ?? ""
+        let html = pluto_core.start.page_from_dir(ui_dir)
+        let bytes = std.bytes.of_str(html)
+        pluto_gtk.GtkSys.wk_uri_scheme_finish_html(req, bytes, bytes.len())
+    }
+}
+
+@c_fn("pluto_cb_http_done")
+pub fn on_http_done(
+    ctx: u64,
+    req_id: u64,
+    status: i32,
+    data_ptr: Option<std.ffi.Ptr<u8>>,
+    data_len: u64,
+    err_c: Option<std.ffi.CStr>,
+) {
+    provide { std.Unsafe, std.sys.Host, pluto_gtk.GtkSys } {
+        let err = pluto_gtk.cstr_opt_to_str(err_c)
+        let buf = std.bytes.Bytes.with_capacity(data_len)
+        if data_ptr is .Some(p) && data_len > 0 {
+            for i in 0..data_len {
+                let b = std.ffi.Ptr.read_at(p, i)
+                buf.push_byte(b)
+            }
+        }
+        let _ = std.hot.try_with_box_mut<RootHolder, ()>(ctx) { mut holder =>
+            let taken = std.mem.replace(mut holder.app, .None)
+            if move taken is .Some(app_in) {
+                let app = app_in
+                pluto_app.app.handle_http_done(mut app, req_id, status, buf.view_of(), err)
+                holder.app = .Some(move app)
+            }
+        }
+    }
+}
+
+@c_fn("pluto_cb_http_progress")
+pub fn on_http_progress(ctx: u64, req_id: u64, got: u64) {
+    provide { pluto_gtk.GtkSys } {
+        let _ = std.hot.try_with_box_mut<RootHolder, ()>(ctx) { mut holder =>
+            let taken = std.mem.replace(mut holder.app, .None)
+            if move taken is .Some(app_in) {
+                let app = app_in
+                pluto_app.app.handle_http_progress(mut app, req_id, got)
+                holder.app = .Some(move app)
+            }
+        }
+    }
+}
+
+@c_fn("pluto_cb_ipc_conn")
+pub fn on_ipc_conn(ctx: u64, client_fd: i32) {
+    provide { std.sys.Host, pluto_gtk.GtkSys } {
+        let _ = std.hot.try_with_box_mut<RootHolder, ()>(ctx) { mut holder =>
+            let taken = std.mem.replace(mut holder.app, .None)
+            match move taken {
+                .Some(app_in) => {
+                    let app = app_in
+                    pluto_app.app.handle_ipc_connection(mut app, client_fd)
+                    holder.app = .Some(move app)
+                }
+                .None => pluto_gtk.GtkSys.ipc_close(client_fd)
+            }
+        }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, pluto_gtk.GtkSys, AppCbs } {
+        let args = std.os.args()
+        if args.len() > 0 && args[0] == "--mcp" {
+            let dirs = pluto_app.app.resolve_data_dirs()
+            let exe = pluto_gtk.get_current_exe()
+            let pa = pluto_app.app.resolve_plugin_and_assets_dirs(exe)
+            pluto_app.mcp.run(dirs.0, pa.1)
+            return 0
+        }
+
+        pluto_gtk.GtkSys.init_renderer()
+        let holder = RootHolder { app: .None, restart_exe: "" }
+        let ctx = std.hot.box_new(move holder)
+        pluto_gtk.GtkSys.set_ctx(ctx)
+        pluto_gtk.GtkSys.register_callbacks(
+            AppCbs.cmdline(),
+            AppCbs.action(),
+            AppCbs.pointer(),
+            AppCbs.key(),
+            AppCbs.web(),
+            AppCbs.uri(),
+            AppCbs.http_done(),
+            AppCbs.http_progress(),
+        )
+        let non_unique = std.sys.Env.var("PLUTO_DATA").is_some()
+        let code = pluto_gtk.GtkSys.run_app_default(c"dev.pluto.Browser", non_unique)
+
+        let restart_exe = std.hot.try_with_box<RootHolder, str>(ctx) { h => h.restart_exe.clone() } ?? ""
+        std.hot.box_drop<RootHolder>(ctx)
+        if !restart_exe.is_empty() {
+            provide { std.mem.Arena } {
+                pluto_gtk.GtkSys.exec_self(pluto_gtk.cstr(restart_exe))
+            }
+        }
+        if code == 0 { 0 } else { 1 }
+    }
+}

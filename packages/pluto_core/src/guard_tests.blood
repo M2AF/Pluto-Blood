@@ -1,0 +1,78 @@
+namespace pluto_core.guard
+
+const PAGE: str = "https://news.example.com/story"
+
+fn sample_engine() -> pluto_core.adblock.Engine {
+    let rules = "[Adblock Plus 2.0]\n/fixture-ad.js^\n||tracker.test^$$third-party\n||frames.test^$$subdocument\n"
+    pluto_core.adblock.build_engine([rules], pluto_core.psl.builtin_minimal())
+}
+
+test "blocks ads and allows the rest" {
+    let e = sample_engine()
+    assert pluto_core.adblock.check_network_request(e, "https://cdn.example.com/fixture-ad.js", PAGE, "script")
+    assert !pluto_core.adblock.check_network_request(e, "https://cdn.example.com/ok.js", PAGE, "script")
+    assert pluto_core.adblock.check_network_request(e, "https://frames.test/a", PAGE, "subdocument")
+    assert !pluto_core.adblock.check_network_request(e, "https://frames.test/a", PAGE, "image")
+}
+
+test "third party uses the source" {
+    let e = sample_engine()
+    assert pluto_core.adblock.check_network_request(e, "https://tracker.test/p", PAGE, "xmlhttprequest")
+    assert !pluto_core.adblock.check_network_request(e, "https://tracker.test/p", "https://tracker.test/", "image")
+}
+
+test "never blocks top level or odd schemes" {
+    let e = sample_engine()
+    assert !pluto_core.adblock.check_network_request(e, "https://tracker.test/", PAGE, "document")
+    assert !pluto_core.adblock.check_network_request(e, "data:text/plain,/fixture-ad.js", PAGE, "script")
+    assert !pluto_core.adblock.check_network_request(e, "not a url", PAGE, "script")
+}
+
+test "hostnames are canonical" {
+    assert site_host("https://A.Example.com./x") is .Some("a.example.com")
+    assert site_host("http://localhost:3000/").is_none()
+    assert site_host("file:///c:/x").is_none()
+}
+
+test "phishing matches host and subdomains only" {
+    let hosts = [
+        "metarnask.io",
+        "myehereum.com",
+        "pancakeswep.finance",
+        "unisvvap.org",
+        "opensea-nft.io",
+        "etherscan-login.com",
+        "metamask-login.com",
+        "wallet-connect.live",
+        "claimreward.net",
+    ]
+    for i in 0..hosts.len() {
+        let h = hosts[i]
+        assert is_phishing("https://${h}/")
+        assert is_phishing("https://app.${h}/x")
+    }
+    assert !is_phishing("https://notmetarnask.io/")
+    assert !is_phishing("https://metamask.io/?u=metarnask.io")
+}
+
+test "bundled lists load and block real ad hosts" {
+    provide { std.sys.Host } {
+        let psl_text = std.sys.Fs.read_text("/src/assets/psl/public_suffix_list.dat")?
+        let easylist = std.sys.Fs.read_text("/src/assets/magic-guard/easylist.txt")?
+        let easyprivacy = std.sys.Fs.read_text("/src/assets/magic-guard/easyprivacy.txt")?
+        let unbreak = std.sys.Fs.read_text("/src/assets/magic-guard/magicmoney-unbreak.txt")?
+        let psl = pluto_core.psl.parse(psl_text)
+        let e = pluto_core.adblock.build_engine([easylist, easyprivacy, unbreak], move psl)
+
+        assert pluto_core.adblock.check_network_request(e, "https://securepubads.g.doubleclick.net/tag/js/gpt.js", PAGE, "script")
+        assert pluto_core.adblock.check_network_request(e, "https://www.google-analytics.com/analytics.js", PAGE, "script")
+        assert pluto_core.adblock.check_network_request(e, "http://127.0.0.1:8080/bundle/trafee/prelands/s.js", "http://127.0.0.1:8080/", "script")
+        assert !pluto_core.adblock.check_network_request(e, "https://upload.wikimedia.org/logo.png", "https://en.wikipedia.org/", "image")
+
+        // Google's cookie choice exception from magicmoney-unbreak.txt
+        let log = "https://play.google.com/log?format=json&hasfast=true&authuser=0"
+        let consent = "https://consent.google.com/c/o?continue=x"
+        assert !pluto_core.adblock.check_network_request(e, log, consent, "xmlhttprequest")
+        assert pluto_core.adblock.check_network_request(e, log, PAGE, "xmlhttprequest")
+    }
+}

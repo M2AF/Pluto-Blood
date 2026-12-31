@@ -1,0 +1,46 @@
+Package {
+    name: "pluto_guard"
+    version: "0.2.0"
+    deps: [
+        Dep { name: "pluto_core" }
+    ]
+    ffi: Ffi {
+        symbols: [
+            "pluto_guard_*",
+            "webkit_web_process_extension_initialize_with_user_data",
+            "pluto_guard_cb_settings",
+            "pluto_guard_cb_page_created",
+            "pluto_guard_cb_send_request",
+        ]
+        linux: Link {
+            c_sources: ["c_src/guard_shim.c"]
+            c_flags: [
+                "-I/usr/include/webkitgtk-6.0",
+                "-I/usr/include/libsoup-3.0",
+                "-I/usr/include/gtk-4.0",
+                "-I/usr/include/pango-1.0",
+                "-I/usr/include/glib-2.0",
+                "-I/usr/lib/x86_64-linux-gnu/glib-2.0/include",
+                "-I/usr/include/harfbuzz",
+                "-I/usr/include/freetype2",
+                "-I/usr/include/libpng16",
+                "-I/usr/include/libmount",
+                "-I/usr/include/blkid",
+                "-I/usr/include/fribidi",
+                "-I/usr/include/cairo",
+                "-I/usr/include/pixman-1",
+                "-I/usr/include/gdk-pixbuf-2.0",
+                "-I/usr/include/graphene-1.0",
+                "-I/usr/lib/x86_64-linux-gnu/graphene-1.0/include",
+            ]
+            libs: [
+                "webkitgtk-6.0",
+                "soup-3.0",
+                "gio-2.0",
+                "gobject-2.0",
+                "glib-2.0",
+                "dl",
+            ]
+        }
+    }
+}

@@ -1,0 +1,29 @@
+namespace pluto_core.store
+
+test "recents dedupe keep titles and cap" {
+    let r: Vec<Recent> = []
+    remember(mut r, "https://a/", "A")
+    remember(mut r, "https://b/", "B")
+    remember(mut r, "https://a/", "")
+    assert r.len() == 2
+    assert r[0] == Recent { url: "https://a/", title: "A" }
+    for i in 0..400u64 {
+        remember(mut r, "https://x/${i}", "")
+    }
+    assert r.len() == MAX_RECENTS
+}
+
+test "corrupt settings fall back to protected" {
+    provide { std.sys.MemFs } {
+        let st = new_store("/pluto-test")?
+        std.sys.write_text("/pluto-test/settings.json", "{nope")?
+        assert load_settings(st).magic_guard_enabled
+        let s = load_settings(st)
+        s.magic_guard_enabled = false
+        s.search_url = "javascript:%s"
+        save_settings(st, s)
+        let loaded = load_settings(st)
+        assert !loaded.magic_guard_enabled
+        assert loaded.search_url == pluto_core.address.DEFAULT_SEARCH
+    }
+}

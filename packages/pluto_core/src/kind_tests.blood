@@ -1,0 +1,16 @@
+namespace pluto_core.kind
+
+test "labels win over guesses" {
+    assert of("iframe", "navigate", "text/html", true) == ["subdocument"]
+    assert of("empty", "cors", "*/*", false) == ["xmlhttprequest"]
+    assert of("empty", "no-cors", "*/*", false) == ["xmlhttprequest", "ping"]
+    assert of("manifest", "cors", "*/*", false) == ["other"]
+}
+
+test "plain http pages are never mistaken for frames" {
+    assert of("", "", "text/html,*/*;q=0.8", true) == ["document"]
+    assert of("", "", "text/html,*/*;q=0.8", false) == ["subdocument"]
+    assert of("", "", "text/css,*/*;q=0.1", false) == ["stylesheet"]
+    assert of("", "", "image/png", false) == ["image"]
+    assert of("", "", "*/*", false) == ["script", "xmlhttprequest"]
+}

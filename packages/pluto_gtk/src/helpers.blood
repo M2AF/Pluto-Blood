@@ -1,0 +1,67 @@
+namespace pluto_gtk
+
+pub fn cstr_opt_to_str(opt: Option<std.ffi.CStr>) -> str {
+    let .Some(cs) = opt else { return "" }
+    cs.to_str() catch { std.Malformed { .. } => "" }
+}
+
+pub fn cstr(s: str) -> std.ffi.CStr needs { std.mem.Arena } {
+    std.ffi.CStr.from_str(s) catch { std.Malformed { .. } => c"" }
+}
+
+pub fn get_text_str(widget: std.ffi.MutPtr<u8>) -> str needs { GtkSys } {
+    let buf = std.bytes.Bytes.zeroed(4096)
+    let n = GtkSys.text_get_text(widget, mut buf.slice_mut(0, 4096), 4096)
+    if n == 0 {
+        return ""
+    }
+    let cap = if n > 4096 { 4096 } else { n }
+    std.text.from_utf8_lossy(buf.view_of()[0..cap])
+}
+
+pub fn get_webview_uri(wv: std.ffi.MutPtr<u8>) -> str needs { GtkSys } {
+    let buf = std.bytes.Bytes.zeroed(8192)
+    let n = GtkSys.wk_get_uri(wv, mut buf.slice_mut(0, 8192), 8192)
+    if n == 0 {
+        return ""
+    }
+    let cap = if n > 8192 { 8192 } else { n }
+    std.text.from_utf8_lossy(buf.view_of()[0..cap])
+}
+
+pub fn get_webview_title(wv: std.ffi.MutPtr<u8>) -> str needs { GtkSys } {
+    let buf = std.bytes.Bytes.zeroed(4096)
+    let n = GtkSys.wk_get_title(wv, mut buf.slice_mut(0, 4096), 4096)
+    if n == 0 {
+        return ""
+    }
+    let cap = if n > 4096 { 4096 } else { n }
+    std.text.from_utf8_lossy(buf.view_of()[0..cap])
+}
+
+pub fn get_user_dir(kind: i32) -> str needs { GtkSys } {
+    let buf = std.bytes.Bytes.zeroed(1024)
+    let n = GtkSys.user_dir(kind, mut buf.slice_mut(0, 1024), 1024)
+    if n == 0 {
+        return ""
+    }
+    let cap = if n > 1024 { 1024 } else { n }
+    std.text.from_utf8_lossy(buf.view_of()[0..cap])
+}
+
+pub fn get_current_exe() -> str needs { GtkSys } {
+    let buf = std.bytes.Bytes.zeroed(4096)
+    let n = GtkSys.current_exe(mut buf.slice_mut(0, 4096), 4096)
+    if n == 0 {
+        return ""
+    }
+    let cap = if n > 4096 { 4096 } else { n }
+    std.text.from_utf8_lossy(buf.view_of()[0..cap])
+}
+
+pub fn compute_sha256_hex(data: [u8]) -> str needs { GtkSys } {
+    let buf = std.bytes.Bytes.zeroed(64)
+    let n = GtkSys.sha256_hex(data, data.len(), mut buf.slice_mut(0, 64), 64)
+    let cap = if n > 64 { 64 } else { n }
+    std.text.from_utf8_lossy(buf.view_of()[0..cap])
+}

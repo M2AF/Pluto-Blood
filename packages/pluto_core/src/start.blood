@@ -1,0 +1,43 @@
+namespace pluto_core.start
+
+pub const START_HTML: str = """
+<!doctype html>
+<meta charset=utf-8>
+<title>Pluto</title>
+<style>
+html, body { height: 100%; margin: 0; overflow: hidden; background: #04050d; }
+body {
+  background: #04050d url(BACKGROUND) ACROSS center / cover no-repeat;
+}
+</style>
+"""
+
+pub struct BackgroundSpec {
+    pub across: str
+    pub filename: str
+}
+
+pub fn backgrounds() -> Vec<BackgroundSpec> {
+    [
+        BackgroundSpec { across: "30%", filename: "heart.webp" },
+        BackgroundSpec { across: "30%", filename: "system.webp" },
+        BackgroundSpec { across: "30%", filename: "horizon.webp" },
+        BackgroundSpec { across: "0%", filename: "orbits.webp" },
+        BackgroundSpec { across: "0%", filename: "family.webp" },
+    ]
+}
+
+pub fn render_with_bytes(across: str, webp_bytes: [u8]) -> str {
+    let encoded = std.enc.base64_str(webp_bytes, .Standard)
+    let data = "data:image/webp;base64,${encoded}"
+    START_HTML.replace("ACROSS", across).replace("BACKGROUND", data)
+}
+
+pub fn page_from_dir(assets_ui_dir: str) -> str needs { std.sys.Fs, std.sys.Random } {
+    let list = backgrounds()
+    let idx = std.rand.below(5) catch { std.os.Errno { .. } => 0 }
+    let spec = list[idx]
+    let bg_path = std.path.join(std.path.join(assets_ui_dir, "backgrounds"), spec.filename)
+    let raw = std.sys.Fs.read(bg_path) catch { std.sys.IoError { .. } => return START_HTML.replace("ACROSS", "30%").replace("BACKGROUND", "") }
+    render_with_bytes(spec.across, raw)
+}

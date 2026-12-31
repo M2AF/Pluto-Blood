@@ -1,0 +1,139 @@
+namespace pluto_core.psl
+
+/// Public Suffix List (eTLD+1) matcher loaded from public_suffix_list.dat.
+pub struct Psl {
+    pub exact: Set<str>
+    pub wildcards: Set<str>
+    pub exceptions: Set<str>
+}
+
+pub fn empty() -> Psl {
+    Psl {
+        exact: Set.new(),
+        wildcards: Set.new(),
+        exceptions: Set.new(),
+    }
+}
+
+pub fn parse(text: str) -> Psl {
+    let p = empty()
+    let data = std.bytes.of_str(text)
+    let at: u64 = 0
+    while at < data.len() {
+        let start = at
+        let end = std.bytes.next_line(data, mut at)
+        let line = std.text.from_utf8_lossy(data[start..end]).trim()
+        if line.is_empty() || line.starts_with("//") {
+            continue
+        }
+        // Only take first whitespace-separated token
+        let sp = line.find(" ") catch { NotFound {} => line.len() }
+        let rule = std.text.ascii_lower_str(line[0..sp].clone())
+        if rule.starts_with("!") {
+            let _ = p.exceptions.insert(rule[1..rule.len()].clone())
+        } else if rule.starts_with("*.") {
+            let _ = p.wildcards.insert(rule[2..rule.len()].clone())
+        } else {
+            let _ = p.exact.insert(move rule)
+        }
+    }
+    p
+}
+
+pub fn load_file(path: str) -> Psl needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let text = std.sys.Fs.read_text(path)?
+    parse(text)
+}
+
+fn is_ip_or_empty(host: str) -> bool {
+    if host.is_empty() || host.starts_with("[") {
+        return true
+    }
+    let labels = host.split(".")
+    if labels.len() == 4 {
+        let all_num = true
+        for i in 0..4u64 {
+            let l = labels[i]
+            if l.is_empty() {
+                all_num = false
+            } else {
+                for j in 0..l.len() {
+                    let b = l.byte(j)
+                    if b < '0' || b > '9' {
+                        all_num = false
+                    }
+                }
+            }
+        }
+        if all_num {
+            return true
+        }
+    }
+    false
+}
+
+/// Returns the registrable domain (eTLD+1) if host has a known public suffix and at least one label above it.
+pub fn registrable_domain(psl: Psl, raw_host: str) -> Option<str> {
+    let host = std.text.ascii_lower_str(raw_host)
+    while host.ends_with(".") {
+        host = host[0..host.len() - 1].clone()
+    }
+    if is_ip_or_empty(host) {
+        return .None
+    }
+    let labels = host.split(".")
+    let n = labels.len()
+    if n < 2 {
+        return .None
+    }
+    // Check from longest candidate suffix to shortest.
+    // Match priority: exception > wildcard > exact (longest label count wins).
+    let best_suffix_labels: u64 = 0
+    for i in 0..n {
+        let suffix = join_from(labels, i)
+        let suffix_len = n - i
+        if psl.exceptions.contains(suffix) {
+            // Exception rule `!foo.bar` means public suffix is `bar` (suffix_len - 1)
+            let eff = suffix_len - 1
+            if eff > best_suffix_labels {
+                best_suffix_labels = eff
+            }
+            break
+        }
+        if i + 1 < n {
+            let parent = join_from(labels, i + 1)
+            if psl.wildcards.contains(parent) {
+                if suffix_len > best_suffix_labels {
+                    best_suffix_labels = suffix_len
+                }
+                break
+            }
+        }
+        if psl.exact.contains(suffix) {
+            if suffix_len > best_suffix_labels {
+                best_suffix_labels = suffix_len
+            }
+            break
+        }
+    }
+    if best_suffix_labels == 0 || best_suffix_labels >= n {
+        return .None
+    }
+    .Some(join_from(labels, n - best_suffix_labels - 1))
+}
+
+fn join_from(labels: Vec<str>, start: u64) -> str {
+    let out = ""
+    for i in start..labels.len() {
+        if i > start {
+            out.push(".")
+        }
+        out.push(labels[i])
+    }
+    out
+}
+
+/// Built-in compact fallback list when no external PSL file is loaded (tests / minimal use).
+pub fn builtin_minimal() -> Psl {
+    parse("com\norg\nnet\nio\nedu\ngov\ninfo\nfinance\nlive\ntest\nco.uk\ngithub.io\n*.ck\n!www.ck\n")
+}

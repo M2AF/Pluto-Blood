@@ -1,0 +1,14 @@
+namespace pluto_core.psl
+
+test "psl resolves standard, multi-label, wildcard and exception rules" {
+    let p = builtin_minimal()
+    assert registrable_domain(p, "a.example.com") is .Some("example.com")
+    assert registrable_domain(p, "www.a.co.uk") is .Some("a.co.uk")
+    assert registrable_domain(p, "co.uk").is_none()
+    assert registrable_domain(p, "me.github.io") is .Some("me.github.io")
+    assert registrable_domain(p, "you.github.io") is .Some("you.github.io")
+    assert registrable_domain(p, "a.b.ck") is .Some("a.b.ck")
+    assert registrable_domain(p, "www.ck") is .Some("www.ck")
+    assert registrable_domain(p, "10.0.0.1").is_none()
+    assert registrable_domain(p, "localhost").is_none()
+}

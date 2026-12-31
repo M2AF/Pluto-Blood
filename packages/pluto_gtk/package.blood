@@ -1,0 +1,67 @@
+Package {
+    name: "pluto_gtk"
+    version: "0.2.0"
+    ffi: Ffi {
+        symbols: [
+            "pluto_gtk_*",
+            "pluto_wk_*",
+            "pluto_jsc_*",
+            "pluto_http_*",
+            "pluto_sha256_*",
+            "pluto_default_browser_*",
+            "pluto_set_default_browser",
+            "pluto_user_dir",
+            "pluto_pkcheck_*",
+            "pluto_pkexec_*",
+            "pluto_keyring_*",
+            "pluto_ipc_*",
+            "pluto_spawn_detached_self",
+            "pluto_current_exe",
+            "pluto_exec_self",
+        ]
+        linux: Link {
+            c_sources: [
+                "c_src/pluto_stage.c",
+                "c_src/pluto_pages.c",
+                "c_src/pluto_bar_layout.c",
+                "c_src/pluto_icon.c",
+                "c_src/gtk_shim.c",
+                "c_src/dbus_keyring.c",
+                "c_src/unix_ipc.c",
+            ]
+            c_flags: [
+                "-I/usr/include/gtk-4.0",
+                "-I/usr/include/pango-1.0",
+                "-I/usr/include/glib-2.0",
+                "-I/usr/lib/x86_64-linux-gnu/glib-2.0/include",
+                "-I/usr/include/harfbuzz",
+                "-I/usr/include/freetype2",
+                "-I/usr/include/libpng16",
+                "-I/usr/include/libmount",
+                "-I/usr/include/blkid",
+                "-I/usr/include/fribidi",
+                "-I/usr/include/cairo",
+                "-I/usr/include/pixman-1",
+                "-I/usr/include/gdk-pixbuf-2.0",
+                "-I/usr/include/graphene-1.0",
+                "-I/usr/lib/x86_64-linux-gnu/graphene-1.0/include",
+                "-I/usr/include/webkitgtk-6.0",
+                "-I/usr/include/libsoup-3.0",
+            ]
+            libs: [
+                "webkitgtk-6.0",
+                "javascriptcoregtk-6.0",
+                "soup-3.0",
+                "gtk-4",
+                "pango-1.0",
+                "gdk_pixbuf-2.0",
+                "cairo",
+                "graphene-1.0",
+                "gio-2.0",
+                "gobject-2.0",
+                "glib-2.0",
+                "m",
+            ]
+        }
+    }
+}

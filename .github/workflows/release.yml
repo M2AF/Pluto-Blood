@@ -1,0 +1,158 @@
+name: Release Pluto (Blood & Rust)
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v0.2.1)'
+        required: true
+        default: 'v0.2.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux-blood:
+    name: Build Linux x86_64 (Blood)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux GTK4 / WebKitGTK / packaging dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang-18 lld-18 build-essential pkg-config dpkg-dev ca-certificates curl \
+            libgtk-4-dev libwebkitgtk-6.0-dev libsoup-3.0-dev libsecret-1-dev \
+            imagemagick
+          sudo ln -sf /usr/bin/clang-18 /usr/local/bin/clang
+          sudo ln -sf /usr/bin/clang++-18 /usr/local/bin/clang++
+          sudo ln -sf /usr/bin/lld-18 /usr/local/bin/lld
+
+      - name: Install Blood toolchain (v0.0.28)
+        run: |
+          curl -fsSL https://blood-lang.org/install.sh | bash
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+          mkdir -p "$HOME/.cache/blood"
+          chmod 700 "$HOME/.cache/blood"
+
+      - name: Build and test Blood workspace
+        env:
+          BLOOD_CC: clang-18
+        run: |
+          blood check
+          blood test
+          mkdir -p dist/magic-guard dist/psl
+          blood build pluto_guard --emit cdylib -o dist/libpluto_guard.so
+          blood build pluto_app.main -o dist/pluto
+          cp assets/magic-guard/*.txt dist/magic-guard/
+          cp assets/psl/public_suffix_list.dat dist/psl/
+
+      - name: Package Linux (Blood) .deb and portable .tar.gz
+        run: |
+          chmod +x packaging/package-blood.sh
+          ./packaging/package-blood.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-blood
+          path: dist/release/*
+
+  build-linux-rust:
+    name: Build Linux x86_64 (Rust)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux GTK4 / WebKitGTK dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config dpkg-dev ca-certificates curl \
+            libgtk-4-dev libwebkitgtk-6.0-dev imagemagick
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build Linux (Rust) .deb
+        run: |
+          cd rust
+          bash linux/package.sh
+          mkdir -p ../out-linux-rust
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' linux/app/Cargo.toml | head -1)
+          mv "pluto_${version}_amd64.deb" "../out-linux-rust/pluto-${version}-linux-amd64-rust.deb"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-rust
+          path: out-linux-rust/*
+
+  build-windows-rust:
+    name: Build Windows x86_64 (Rust)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build Windows (Rust) Pluto.exe
+        shell: pwsh
+        run: |
+          cd rust
+          pwsh tools/release.ps1
+          $version = (cargo pkgid -p pluto) -replace '.*[#@]'
+          New-Item -ItemType Directory -Force ..\out-windows-rust | Out-Null
+          Copy-Item target\dist\Pluto.exe "..\out-windows-rust\Pluto-${version}-windows-x86_64-rust.exe"
+          Compress-Archive -Path target\dist\Pluto.exe, target\dist\LICENSE, target\dist\THIRD-PARTY-LICENSES.txt -DestinationPath "..\out-windows-rust\Pluto-${version}-windows-x86_64-rust.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-rust
+          path: out-windows-rust/*
+
+  publish-release:
+    name: Publish Public Release
+    needs: [build-linux-blood, build-linux-rust, build-windows-rust]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS and publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          VER="${TAG#v}"
+          cp LICENSE THIRD-PARTY-LICENSES.txt release-assets/
+          (cd release-assets && sha256sum pluto-* Pluto-* > SHA256SUMS.txt)
+          cat > release-notes.md <<EOF
+          ## Pluto ${VER} — Blood & Rust Builds
+
+          ### Linux — Blood
+          - **Pluto Linux amd64 .deb (Blood)**: Native Blood rewrite (GTK 4 + WebKitGTK 6.0 + Blood Magic Guard \`libpluto_guard.so\`)
+          - **Pluto Linux x86_64 Portable .tar.gz (Blood)**: Portable archive with \`./run-pluto.sh\` for Fedora/Bazzite/Arch/Ubuntu
+
+          ### Linux — Rust
+          - **Pluto Linux amd64 .deb (Rust)**: Original Rust Linux build (GTK 4 + WebKitGTK 6.0)
+
+          ### Windows — Rust
+          - **Pluto Windows x86_64 .exe (Rust)** & **.zip (Rust)**: Original Rust Windows build (WebView2)
+          EOF
+
+          gh release create "$TAG" \
+            --title "Pluto ${VER} (Blood & Rust)" \
+            --notes-file release-notes.md \
+            "release-assets/pluto-${VER}-linux-amd64-blood.deb#Pluto ${VER} — Linux amd64 .deb (Blood)" \
+            "release-assets/pluto-${VER}-linux-x86_64-blood.tar.gz#Pluto ${VER} — Linux x86_64 Portable .tar.gz (Blood)" \
+            "release-assets/pluto-${VER}-linux-amd64-rust.deb#Pluto ${VER} — Linux amd64 .deb (Rust)" \
+            "release-assets/Pluto-${VER}-windows-x86_64-rust.exe#Pluto ${VER} — Windows x86_64 .exe (Rust)" \
+            "release-assets/Pluto-${VER}-windows-x86_64-rust.zip#Pluto ${VER} — Windows x86_64 .zip (Rust)" \
+            "release-assets/SHA256SUMS.txt#SHA256SUMS.txt" \
+            "release-assets/LICENSE#LICENSE" \
+            "release-assets/THIRD-PARTY-LICENSES.txt#THIRD-PARTY-LICENSES.txt"

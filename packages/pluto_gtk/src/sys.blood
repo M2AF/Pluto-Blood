@@ -1,0 +1,223 @@
+namespace pluto_gtk
+
+pub const ALIGN_FILL: i32 = 0
+pub const ALIGN_START: i32 = 1
+pub const ALIGN_END: i32 = 2
+pub const ALIGN_CENTER: i32 = 3
+
+pub const LOAD_STARTED: i64 = 0
+pub const LOAD_REDIRECTED: i64 = 1
+pub const LOAD_COMMITTED: i64 = 2
+pub const LOAD_FINISHED: i64 = 3
+
+pub const POLICY_NAV: i64 = 0
+pub const POLICY_NEW_WIN: i64 = 1
+pub const POLICY_RESPONSE: i64 = 2
+
+pub const MOD_SHIFT: u32 = 1
+pub const MOD_CTRL: u32 = 4
+pub const MOD_ALT: u32 = 8
+
+pub extern service GtkSys {
+    fn version_major() -> u32 = "pluto_gtk_version_major"
+    fn init_renderer() = "pluto_gtk_init_renderer"
+    fn set_ctx(ctx: u64) = "pluto_gtk_set_ctx"
+    fn set_drawing(drawing: bool) = "pluto_gtk_set_drawing"
+
+    fn register_callbacks(
+        cmdline: std.ffi.CFn<fn(u64, std.ffi.MutPtr<u8>, Option<std.ffi.CStr>) -> i32>,
+        action: std.ffi.CFn<fn(u64, u64, i64, i64, Option<std.ffi.CStr>) -> ()>,
+        pointer: std.ffi.CFn<fn(u64, i32, f64, f64) -> ()>,
+        key: std.ffi.CFn<fn(u64, u64, u32, u32) -> i32>,
+        web: std.ffi.CFn<fn(u64, u32, i32, i64, i64, Option<std.ffi.CStr>, Option<std.ffi.MutPtr<u8>>) -> i64>,
+        uri: std.ffi.CFn<fn(u64, std.ffi.MutPtr<u8>, Option<std.ffi.CStr>) -> ()>,
+        http_done: std.ffi.CFn<fn(u64, u64, i32, Option<std.ffi.Ptr<u8>>, u64, Option<std.ffi.CStr>) -> ()>,
+        http_progress: std.ffi.CFn<fn(u64, u64, u64) -> ()>,
+    ) = "pluto_gtk_register_callbacks"
+
+    fn run_app_default(app_id: std.ffi.CStr, non_unique: bool) -> i32 = "pluto_gtk_run_app_default"
+
+    fn timeout_once(ms: u32, tag: u64, a0: i64) -> u32 = "pluto_gtk_timeout_once"
+    fn timeout_repeat(ms: u32, tag: u64, a0: i64) -> u32 = "pluto_gtk_timeout_repeat"
+    fn idle_once(tag: u64, a0: i64) -> u32 = "pluto_gtk_idle_once"
+    fn source_remove(id: u32) = "pluto_gtk_source_remove"
+    fn after_next_frame(widget: std.ffi.MutPtr<u8>, tag: u64) = "pluto_gtk_after_next_frame"
+
+    fn load_css(css_text: std.ffi.CStr) = "pluto_gtk_load_css"
+    fn monitor_smaller_than(w: i32, h: i32) -> bool = "pluto_gtk_monitor_smaller_than"
+
+    fn window_new(app: std.ffi.MutPtr<u8>, title: std.ffi.CStr, w: i32, h: i32, child: std.ffi.MutPtr<u8>) -> std.ffi.MutPtr<u8> = "pluto_gtk_window_new"
+    fn window_present(win: std.ffi.MutPtr<u8>) = "pluto_gtk_window_present"
+    fn window_close(win: std.ffi.MutPtr<u8>) = "pluto_gtk_window_close"
+    fn window_minimize(win: std.ffi.MutPtr<u8>) = "pluto_gtk_window_minimize"
+    fn window_maximize(win: std.ffi.MutPtr<u8>) = "pluto_gtk_window_maximize"
+    fn window_unmaximize(win: std.ffi.MutPtr<u8>) = "pluto_gtk_window_unmaximize"
+    fn window_is_maximized(win: std.ffi.MutPtr<u8>) -> bool = "pluto_gtk_window_is_maximized"
+    fn window_fullscreen(win: std.ffi.MutPtr<u8>) = "pluto_gtk_window_fullscreen"
+    fn window_unfullscreen(win: std.ffi.MutPtr<u8>) = "pluto_gtk_window_unfullscreen"
+    fn window_is_fullscreen(win: std.ffi.MutPtr<u8>) -> bool = "pluto_gtk_window_is_fullscreen"
+    fn window_is_active(win: std.ffi.MutPtr<u8>) -> bool = "pluto_gtk_window_is_active"
+    fn window_set_title(win: std.ffi.MutPtr<u8>, title: std.ffi.CStr) = "pluto_gtk_window_set_title"
+    fn window_connect_maximized(win: std.ffi.MutPtr<u8>, tag: u64) = "pluto_gtk_window_connect_maximized"
+    fn window_connect_destroy(win: std.ffi.MutPtr<u8>, tag: u64) = "pluto_gtk_window_connect_destroy"
+
+    fn pages_new() -> std.ffi.MutPtr<u8> = "pluto_gtk_pages_new"
+    fn pages_add(pages: std.ffi.MutPtr<u8>, w: std.ffi.MutPtr<u8>) = "pluto_gtk_pages_add"
+    fn pages_remove(pages: std.ffi.MutPtr<u8>, w: std.ffi.MutPtr<u8>) = "pluto_gtk_pages_remove"
+    fn pages_show(pages: std.ffi.MutPtr<u8>, w: std.ffi.MutPtr<u8>) = "pluto_gtk_pages_show"
+    fn pages_set_working(pages: std.ffi.MutPtr<u8>, w: std.ffi.MutPtr<u8>, on: bool) = "pluto_gtk_pages_set_working"
+    fn pages_set_size(pages: std.ffi.MutPtr<u8>, w: std.ffi.MutPtr<u8>, width: i32, height: i32) = "pluto_gtk_pages_set_size"
+
+    fn stage_new(page: std.ffi.MutPtr<u8>) -> std.ffi.MutPtr<u8> = "pluto_gtk_stage_new"
+    fn stage_add_layer_one(stage: std.ffi.MutPtr<u8>, widget: std.ffi.MutPtr<u8>, radius: f32, seconds: f64) -> u32 = "pluto_gtk_stage_add_layer_one"
+    fn stage_add_layer_many(stage: std.ffi.MutPtr<u8>, widget: std.ffi.MutPtr<u8>, @ptr glass_ptrs: [u64], count: u32, radius: f32, seconds: f64) -> u32 = "pluto_gtk_stage_add_layer_many"
+    fn stage_set_open(stage: std.ffi.MutPtr<u8>, layer_id: u32, open: bool) = "pluto_gtk_stage_set_open"
+    fn stage_is_open(stage: std.ffi.MutPtr<u8>, layer_id: u32) -> bool = "pluto_gtk_stage_is_open"
+
+    fn set_bar_layout(bar: std.ffi.MutPtr<u8>) = "pluto_gtk_set_bar_layout"
+    fn icon_new(path: std.ffi.CStr) -> std.ffi.MutPtr<u8> = "pluto_gtk_icon_new"
+    fn icon_set(icon: std.ffi.MutPtr<u8>, path: std.ffi.CStr) = "pluto_gtk_icon_set"
+
+    fn box_new(vertical: bool, spacing: i32) -> std.ffi.MutPtr<u8> = "pluto_gtk_box_new"
+    fn box_append(box_w: std.ffi.MutPtr<u8>, child: std.ffi.MutPtr<u8>) = "pluto_gtk_box_append"
+    fn box_clear(box_w: std.ffi.MutPtr<u8>) = "pluto_gtk_box_clear"
+    fn box_set_homogeneous(box_w: std.ffi.MutPtr<u8>, h: bool) = "pluto_gtk_box_set_homogeneous"
+    fn box_set_vertical(box_w: std.ffi.MutPtr<u8>, v: bool) = "pluto_gtk_box_set_vertical"
+
+    fn label_new(text: std.ffi.CStr, ellipsize: bool, wrap: bool) -> std.ffi.MutPtr<u8> = "pluto_gtk_label_new"
+    fn label_set_text(lbl: std.ffi.MutPtr<u8>, text: std.ffi.CStr) = "pluto_gtk_label_set_text"
+    fn label_set_max_width_chars(lbl: std.ffi.MutPtr<u8>, n: i32) = "pluto_gtk_label_set_max_width_chars"
+
+    fn button_new(label_text: std.ffi.CStr, child: Option<std.ffi.MutPtr<u8>>) -> std.ffi.MutPtr<u8> = "pluto_gtk_button_new"
+    fn button_set_label(btn: std.ffi.MutPtr<u8>, text: std.ffi.CStr) = "pluto_gtk_button_set_label"
+    fn button_on_click(btn: std.ffi.MutPtr<u8>, tag: u64, a0: i64) = "pluto_gtk_button_on_click"
+
+    fn switch_new() -> std.ffi.MutPtr<u8> = "pluto_gtk_switch_new"
+    fn switch_set_active(sw: std.ffi.MutPtr<u8>, active: bool) = "pluto_gtk_switch_set_active"
+    fn switch_get_active(sw: std.ffi.MutPtr<u8>) -> bool = "pluto_gtk_switch_get_active"
+    fn switch_on_toggle(sw: std.ffi.MutPtr<u8>, tag: u64, a0: i64) = "pluto_gtk_switch_on_toggle"
+
+    fn text_new(placeholder: std.ffi.CStr, password: bool) -> std.ffi.MutPtr<u8> = "pluto_gtk_text_new"
+    fn text_set_text(t: std.ffi.MutPtr<u8>, s: std.ffi.CStr) = "pluto_gtk_text_set_text"
+    fn text_select_all(t: std.ffi.MutPtr<u8>) = "pluto_gtk_text_select_all"
+    fn text_set_width_chars(t: std.ffi.MutPtr<u8>, n: i32) = "pluto_gtk_text_set_width_chars"
+    fn text_get_text(t: std.ffi.MutPtr<u8>, @ptr mut out: [u8], cap: u64) -> u64 = "pluto_gtk_text_get_text"
+    fn text_on_changed(t: std.ffi.MutPtr<u8>, tag: u64, a0: i64) = "pluto_gtk_text_on_changed"
+    fn text_on_activate(t: std.ffi.MutPtr<u8>, tag: u64, a0: i64) = "pluto_gtk_text_on_activate"
+
+    fn progress_new() -> std.ffi.MutPtr<u8> = "pluto_gtk_progress_new"
+    fn progress_set_fraction(p: std.ffi.MutPtr<u8>, f: f64) = "pluto_gtk_progress_set_fraction"
+    fn progress_pulse(p: std.ffi.MutPtr<u8>) = "pluto_gtk_progress_pulse"
+
+    fn overlay_new(child: std.ffi.MutPtr<u8>) -> std.ffi.MutPtr<u8> = "pluto_gtk_overlay_new"
+    fn overlay_add(ov: std.ffi.MutPtr<u8>, child: std.ffi.MutPtr<u8>) = "pluto_gtk_overlay_add"
+    fn scroller_new(child: std.ffi.MutPtr<u8>, max_h: i32) -> std.ffi.MutPtr<u8> = "pluto_gtk_scroller_new"
+    fn image_from_file(path: std.ffi.CStr, pixel_size: i32) -> std.ffi.MutPtr<u8> = "pluto_gtk_image_from_file"
+    fn image_from_favicon(wv: std.ffi.MutPtr<u8>, pixel_size: i32) -> Option<std.ffi.MutPtr<u8>> = "pluto_gtk_image_from_favicon"
+
+    fn add_class(w: std.ffi.MutPtr<u8>, cls: std.ffi.CStr) = "pluto_gtk_add_class"
+    fn remove_class(w: std.ffi.MutPtr<u8>, cls: std.ffi.CStr) = "pluto_gtk_remove_class"
+    fn set_visible(w: std.ffi.MutPtr<u8>, v: bool) = "pluto_gtk_set_visible"
+    fn get_visible(w: std.ffi.MutPtr<u8>) -> bool = "pluto_gtk_get_visible"
+    fn set_sensitive(w: std.ffi.MutPtr<u8>, v: bool) = "pluto_gtk_set_sensitive"
+    fn set_can_target(w: std.ffi.MutPtr<u8>, v: bool) = "pluto_gtk_set_can_target"
+    fn set_focus_on_click(w: std.ffi.MutPtr<u8>, v: bool) = "pluto_gtk_set_focus_on_click"
+    fn set_hexpand(w: std.ffi.MutPtr<u8>, v: bool) = "pluto_gtk_set_hexpand"
+    fn set_halign(w: std.ffi.MutPtr<u8>, a: i32) = "pluto_gtk_set_halign"
+    fn set_valign(w: std.ffi.MutPtr<u8>, a: i32) = "pluto_gtk_set_valign"
+    fn set_margins(w: std.ffi.MutPtr<u8>, top: i32, bottom: i32, start: i32, end: i32) = "pluto_gtk_set_margins"
+    fn set_size_request(w: std.ffi.MutPtr<u8>, width: i32, height: i32) = "pluto_gtk_set_size_request"
+    fn set_tooltip(w: std.ffi.MutPtr<u8>, tip: std.ffi.CStr) = "pluto_gtk_set_tooltip"
+    fn set_accessible_label(w: std.ffi.MutPtr<u8>, name: std.ffi.CStr) = "pluto_gtk_set_accessible_label"
+    fn set_accessible_expanded(w: std.ffi.MutPtr<u8>, expanded: bool) = "pluto_gtk_set_accessible_expanded"
+    fn grab_focus(w: std.ffi.MutPtr<u8>) = "pluto_gtk_grab_focus"
+    fn widget_width(w: std.ffi.MutPtr<u8>) -> i32 = "pluto_gtk_widget_width"
+    fn widget_natural_width(w: std.ffi.MutPtr<u8>) -> i32 = "pluto_gtk_widget_natural_width"
+    fn widget_margin_start(w: std.ffi.MutPtr<u8>) -> i32 = "pluto_gtk_widget_margin_start"
+    fn widget_width_request(w: std.ffi.MutPtr<u8>) -> i32 = "pluto_gtk_widget_width_request"
+    fn compute_bounds(w: std.ffi.MutPtr<u8>, rel: std.ffi.MutPtr<u8>, mut x: f64, mut y: f64, mut width: f64, mut height: f64) -> bool = "pluto_gtk_compute_bounds"
+    fn set_child_class_at(box_w: std.ffi.MutPtr<u8>, index_1based: i32, cls: std.ffi.CStr) = "pluto_gtk_set_child_class_at"
+
+    fn wire_pointer_and_drag(win: std.ffi.MutPtr<u8>, stage: std.ffi.MutPtr<u8>, pages: std.ffi.MutPtr<u8>, bar: std.ffi.MutPtr<u8>, url: std.ffi.MutPtr<u8>) = "pluto_gtk_wire_pointer_and_drag"
+    fn add_key_controller(widget: std.ffi.MutPtr<u8>, capture: bool, tag: u64) = "pluto_gtk_add_key_controller"
+    fn add_focus_leave(widget: std.ffi.MutPtr<u8>, tag: u64) = "pluto_gtk_add_focus_leave"
+
+    fn alert_say(win: std.ffi.MutPtr<u8>, title: std.ffi.CStr, detail: std.ffi.CStr) = "pluto_gtk_alert_say"
+    fn alert_ask(win: std.ffi.MutPtr<u8>, title: std.ffi.CStr, detail: std.ffi.CStr, cancel_lbl: std.ffi.CStr, yes_lbl: std.ffi.CStr, tag: u64, a0: i64) = "pluto_gtk_alert_ask"
+    fn file_dialog_open(win: std.ffi.MutPtr<u8>, title: std.ffi.CStr, pattern: std.ffi.CStr, tag: u64) = "pluto_gtk_file_dialog_open"
+    fn open_path(win: std.ffi.MutPtr<u8>, path: std.ffi.CStr) = "pluto_gtk_open_path"
+    fn show_in_folder(win: std.ffi.MutPtr<u8>, path: std.ffi.CStr) = "pluto_gtk_show_in_folder"
+    fn clipboard_set(text: std.ffi.CStr) = "pluto_gtk_clipboard_set"
+    fn clipboard_clear() = "pluto_gtk_clipboard_clear"
+
+    fn wk_uri_scheme_finish_html(req: std.ffi.MutPtr<u8>, @ptr html: [u8], len: u64) = "pluto_wk_uri_scheme_finish_html"
+    fn wk_context_new(plugin_dir: std.ffi.CStr, guard_enabled: bool, exceptions_nl: std.ffi.CStr) -> std.ffi.MutPtr<u8> = "pluto_wk_context_new"
+    fn wk_context_update_guard(ctx: std.ffi.MutPtr<u8>, enabled: bool, exceptions_nl: std.ffi.CStr) = "pluto_wk_context_update_guard"
+    fn wk_session_new(data_dir: std.ffi.CStr, cache_dir: std.ffi.CStr, cookies_path: std.ffi.CStr, persist_creds: bool) -> std.ffi.MutPtr<u8> = "pluto_wk_session_new"
+    fn wk_settings_new(page_cache: bool) -> std.ffi.MutPtr<u8> = "pluto_wk_settings_new"
+    fn wk_webview_new(ctx: std.ffi.MutPtr<u8>, session: std.ffi.MutPtr<u8>, settings: std.ffi.MutPtr<u8>, related_view: Option<std.ffi.MutPtr<u8>>, tab_id: u32, watch_script: std.ffi.CStr) -> std.ffi.MutPtr<u8> = "pluto_wk_webview_new"
+    fn wk_load_uri(wv: std.ffi.MutPtr<u8>, uri: std.ffi.CStr) = "pluto_wk_load_uri"
+    fn wk_go_back(wv: std.ffi.MutPtr<u8>) = "pluto_wk_go_back"
+    fn wk_go_forward(wv: std.ffi.MutPtr<u8>) = "pluto_wk_go_forward"
+    fn wk_reload(wv: std.ffi.MutPtr<u8>) = "pluto_wk_reload"
+    fn wk_reload_bypass_cache(wv: std.ffi.MutPtr<u8>) = "pluto_wk_reload_bypass_cache"
+    fn wk_stop_loading(wv: std.ffi.MutPtr<u8>) = "pluto_wk_stop_loading"
+    fn wk_terminate_process(wv: std.ffi.MutPtr<u8>) = "pluto_wk_terminate_process"
+    fn wk_can_go_back(wv: std.ffi.MutPtr<u8>) -> bool = "pluto_wk_can_go_back"
+    fn wk_can_go_forward(wv: std.ffi.MutPtr<u8>) -> bool = "pluto_wk_can_go_forward"
+    fn wk_is_loading(wv: std.ffi.MutPtr<u8>) -> bool = "pluto_wk_is_loading"
+    fn wk_is_playing_audio(wv: std.ffi.MutPtr<u8>) -> bool = "pluto_wk_is_playing_audio"
+    fn wk_is_capturing_media(wv: std.ffi.MutPtr<u8>) -> bool = "pluto_wk_is_capturing_media"
+    fn wk_get_progress(wv: std.ffi.MutPtr<u8>) -> f64 = "pluto_wk_get_progress"
+    fn wk_get_zoom(wv: std.ffi.MutPtr<u8>) -> f64 = "pluto_wk_get_zoom"
+    fn wk_set_zoom(wv: std.ffi.MutPtr<u8>, z: f64) = "pluto_wk_set_zoom"
+    fn wk_show_inspector(wv: std.ffi.MutPtr<u8>) = "pluto_wk_show_inspector"
+    fn wk_print(wv: std.ffi.MutPtr<u8>, win: std.ffi.MutPtr<u8>) = "pluto_wk_print"
+    fn wk_find_search(wv: std.ffi.MutPtr<u8>, text: std.ffi.CStr) = "pluto_wk_find_search"
+    fn wk_find_next(wv: std.ffi.MutPtr<u8>) = "pluto_wk_find_next"
+    fn wk_find_prev(wv: std.ffi.MutPtr<u8>) = "pluto_wk_find_prev"
+    fn wk_find_finish(wv: std.ffi.MutPtr<u8>) = "pluto_wk_find_finish"
+    fn wk_get_uri(wv: std.ffi.MutPtr<u8>, @ptr mut out: [u8], cap: u64) -> u64 = "pluto_wk_get_uri"
+    fn wk_get_title(wv: std.ffi.MutPtr<u8>, @ptr mut out: [u8], cap: u64) -> u64 = "pluto_wk_get_title"
+    fn wk_add_console_script(wv: std.ffi.MutPtr<u8>, script: std.ffi.CStr) = "pluto_wk_add_console_script"
+    fn wk_eval_js(wv: std.ffi.MutPtr<u8>, tab_id: u32, req_id: i64, script: std.ffi.CStr, world: std.ffi.CStr) = "pluto_wk_eval_js"
+    fn wk_snapshot(wv: std.ffi.MutPtr<u8>, tab_id: u32, req_id: i64, full_doc: bool) = "pluto_wk_snapshot"
+    fn jsc_check_syntax(@ptr code: [u8], len: u64) -> bool = "pluto_jsc_check_syntax"
+    fn wk_file_chooser_select(req: std.ffi.MutPtr<u8>, path: std.ffi.CStr) = "pluto_wk_file_chooser_select"
+    fn wk_file_chooser_cancel(req: std.ffi.MutPtr<u8>) = "pluto_wk_file_chooser_cancel"
+    fn wk_script_dialog_respond(dlg: std.ffi.MutPtr<u8>, accept: bool, text: std.ffi.CStr) = "pluto_wk_script_dialog_respond"
+
+    fn wk_download_wire(dl: std.ffi.MutPtr<u8>, dl_id: u32) = "pluto_wk_download_wire"
+    fn wk_download_set_dest(dl: std.ffi.MutPtr<u8>, path: std.ffi.CStr) = "pluto_wk_download_set_dest"
+    fn wk_download_cancel(dl: std.ffi.MutPtr<u8>) = "pluto_wk_download_cancel"
+    fn wk_download_received(dl: std.ffi.MutPtr<u8>) -> u64 = "pluto_wk_download_received"
+    fn wk_download_total(dl: std.ffi.MutPtr<u8>) -> u64 = "pluto_wk_download_total"
+    fn wk_download_webview(dl: std.ffi.MutPtr<u8>) -> Option<std.ffi.MutPtr<u8>> = "pluto_wk_download_webview"
+    fn wk_download_unref(dl: std.ffi.MutPtr<u8>) = "pluto_wk_download_unref"
+
+    fn http_get_async(req_id: u64, url: std.ffi.CStr, max_bytes: u64) = "pluto_http_get_async"
+    fn sha256_hex(@ptr data: [u8], len: u64, @ptr mut out: [u8], cap: u64) -> u64 = "pluto_sha256_hex"
+    fn default_browser_state() -> i32 = "pluto_default_browser_state"
+    fn set_default_browser() -> bool = "pluto_set_default_browser"
+    fn user_dir(kind: i32, @ptr mut out: [u8], cap: u64) -> u64 = "pluto_user_dir"
+    fn pkcheck_async(tag: u64, a0: i64) = "pluto_pkcheck_async"
+    fn pkexec_install_async(deb_path: std.ffi.CStr, tag: u64) = "pluto_pkexec_install_async"
+
+    fn keyring_load(profile: std.ffi.CStr, @ptr mut out: [u8], cap: u64, mut out_len: u64, @ptr mut err_out: [u8], err_cap: u64) -> i32 = "pluto_keyring_load"
+    fn keyring_store(profile: std.ffi.CStr, @ptr data: [u8], len: u64, @ptr mut err_out: [u8], err_cap: u64) -> i32 = "pluto_keyring_store"
+    fn keyring_unlock_async(profile: std.ffi.CStr, tag: u64) = "pluto_keyring_unlock_async"
+
+    fn ipc_listen(sock_path: std.ffi.CStr) -> i32 = "pluto_ipc_listen"
+    fn ipc_accept(listen_fd: i32) -> i32 = "pluto_ipc_accept"
+    fn ipc_connect(sock_path: std.ffi.CStr) -> i32 = "pluto_ipc_connect"
+    fn ipc_read_line(fd: i32, @ptr mut out: [u8], cap: u64) -> i64 = "pluto_ipc_read_line"
+    fn ipc_write_all(fd: i32, @ptr data: [u8], len: u64) -> bool = "pluto_ipc_write_all"
+    fn ipc_peer_closed(fd: i32) -> bool = "pluto_ipc_peer_closed"
+    fn ipc_poll_two(fd_a: i32, fd_b: i32, timeout_ms: i32) -> i32 = "pluto_ipc_poll_two"
+    fn ipc_close(fd: i32) = "pluto_ipc_close"
+    fn ipc_unlink(sock_path: std.ffi.CStr) = "pluto_ipc_unlink"
+    fn ipc_watch_listener(listen_fd: i32, ctx: u64, cb: std.ffi.CFn<fn(u64, i32) -> ()>) -> u32 = "pluto_ipc_watch_listener"
+    fn spawn_detached_self() -> bool = "pluto_spawn_detached_self"
+    fn current_exe(@ptr mut out: [u8], cap: u64) -> u64 = "pluto_current_exe"
+    fn exec_self(exe_path: std.ffi.CStr) = "pluto_exec_self"
+}

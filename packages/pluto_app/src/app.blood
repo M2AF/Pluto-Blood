@@ -1,0 +1,3644 @@
+namespace pluto_app.app
+
+pub const APP_ID: str = "dev.pluto.Browser"
+pub const START_URL: str = "pluto:start"
+
+const HIDE_AFTER_MS: u32 = 550
+const PANEL_OPENS_MS: u32 = 110
+const PANEL_CLOSES_MS: u32 = 260
+const DL_SHOW_MS: u32 = 3000
+const DL_THROTTLE_MS: u32 = 200
+const CLIP_CLEAR_MS: u32 = 45000
+const VERIFIED_FOR_NS: u64 = 120000000000
+const READ_AFTER_NS: u64 = 600000000
+
+const GUARD_LOADING: i32 = 0
+const GUARD_READY: i32 = 1
+const GUARD_DEGRADED: i32 = 2
+
+const DL_RUNNING: i32 = 0
+const DL_DONE: i32 = 1
+const DL_FAILED: i32 = 2
+
+const UPD_IDLE: i32 = 0
+const UPD_CHECKING: i32 = 1
+const UPD_LATEST: i32 = 2
+const UPD_AVAILABLE: i32 = 3
+const UPD_DOWNLOADING: i32 = 4
+const UPD_INSTALLING: i32 = 5
+const UPD_READY: i32 = 6
+const UPD_FAILED: i32 = 7
+
+pub struct LoginAttempt {
+    pub site: str
+    pub username: str
+    pub password: str
+    pub is_update: bool
+    pub offered: bool
+}
+
+pub struct Tab {
+    pub id: u32
+    pub view: std.ffi.MutPtr<u8>
+    pub own_by_agent: bool
+    pub shared_host: str
+    pub url: str
+    pub title: str
+    pub loading: bool
+    pub can_back: bool
+    pub can_forward: bool
+    pub progress: f64
+    pub hidden_since_ns: u64   // 0 if visible
+    pub last_sound_ns: u64     // 0 if none
+    pub edited: bool
+    pub discarded: bool
+    pub related: bool
+    pub prompted: bool
+    pub attempt: Option<LoginAttempt>
+    pub guard_status: i32
+    pub blocked: Set<str>
+    pub blocked_tab: u32
+    pub crashed: bool
+    pub doc_count: u32
+    pub sealed: bool
+    pub agent_in_use: bool
+    pub agent_last_used_ns: u64
+}
+
+pub struct DownloadItem {
+    pub id: u32
+    pub dl_ptr: std.ffi.MutPtr<u8>
+    pub webview_raw: u64
+    pub site: str
+    pub path: str
+    pub state: i32
+    pub problem: str
+    pub received: u64
+    pub total: u64
+}
+
+pub struct SuggestChoice {
+    pub is_tab: bool
+    pub tab_id: u32
+    pub url: str
+}
+
+pub struct App {
+    pub started: bool
+    pub box_id: u64
+    pub data_dir: str
+    pub cache_dir: str
+    pub assets_dir: str
+    pub assets_ui_dir: str
+    pub plugin_dir: str
+    pub self_exe: str
+    pub want_restart: bool
+
+    pub window: std.ffi.MutPtr<u8>
+    pub stage: std.ffi.MutPtr<u8>
+    pub pages: std.ffi.MutPtr<u8>
+    pub ui: pluto_app.chrome.Chrome
+
+    // Stage layer IDs
+    pub nub_layer: u32
+    pub bar_layer: u32
+    pub tabs_layer: u32
+    pub suggest_layer: u32
+    pub guard_layer: u32
+    pub keys_layer: u32
+    pub down_layer: u32
+    pub agent_layer: u32
+    pub agent_card_layer: u32
+    pub update_card_layer: u32
+    pub find_layer: u32
+    pub toast_layer: u32
+
+    // WebKit handles
+    pub context: std.ffi.MutPtr<u8>
+    pub session: std.ffi.MutPtr<u8>
+    pub agents_session: Option<std.ffi.MutPtr<u8>>
+    pub web_settings: std.ffi.MutPtr<u8>
+    pub agent_web_settings: std.ffi.MutPtr<u8>
+    pub watch_script: str
+    pub fill_script: str
+    pub agent_script: str
+    pub console_script: str
+
+    // Core data
+    pub store: pluto_core.store.Store
+    pub settings: pluto_core.store.Settings
+    pub recents: Vec<pluto_core.store.Recent>
+    pub psl: pluto_core.psl.Psl
+    pub tabs: Vec<Tab>
+    pub active_tab_id: u32
+    pub next_tab_id: u32
+    pub closed_urls: Vec<str>
+    pub trusted_hosts: Set<str>
+
+    // Phishing pending confirm
+    pub phishing_url: str
+    pub phishing_host: str
+
+    // UI interaction state
+    pub inside: bool
+    pub editing: bool
+    pub page_fullscreen: bool
+    pub panel: i32
+    pub hover_kind: i32        // 0 nothing, 1..5 opener panel, 99 inside
+    pub hide_turn: u32
+    pub hover_turn: u32
+    pub toast_turn: u32
+    pub choices: Vec<SuggestChoice>
+    pub choice_idx: i32        // -1 none
+    pub drawn_tabs_key: str
+    pub draw_queued: bool
+
+    // Downloads
+    pub downloads: Vec<DownloadItem>
+    pub next_dl_id: u32
+    pub dl_finished_unseen: bool
+    pub dl_redraw_queued: bool
+
+    // Passwords / Keyring
+    pub logins_infos: Vec<pluto_core.vault.LoginInfo>
+    pub logins_error: str
+    pub logins_locked: bool
+    pub keys_subview: i32      // 0 main, 1 add, 2 import
+    pub keys_revealed_id: u32
+    pub keys_revealed_pw: str
+    pub verified_at_ns: u64
+    pub clip_turn: u32
+    pub last_csv_path: str
+
+    // Agents
+    pub agent: pluto_app.agent.AgentState
+
+    // Updates
+    pub upd_step: i32
+    pub upd_release: Option<pluto_core.release.Release>
+    pub upd_percent: u64
+    pub upd_error: str
+    pub upd_later: bool
+    pub upd_http_req: u64
+    pub upd_http_kind: i32     // 1 check, 2 download
+    pub upd_deb_path: str
+}
+
+pub fn resolve_data_dirs() -> (str, str) needs { std.sys.Env, pluto_gtk.GtkSys } {
+    if std.sys.Env.var("PLUTO_DATA") is .Some(d) && !d.is_empty() {
+        return (d.clone(), std.path.join(d, "cache"))
+    }
+    let udata = pluto_gtk.get_user_dir(0)
+    let ucache = pluto_gtk.get_user_dir(1)
+    (std.path.join(udata, "pluto"), std.path.join(ucache, "pluto"))
+}
+
+pub fn resolve_plugin_and_assets_dirs(self_exe: str) -> (str, str) needs { std.sys.Env, std.sys.Fs } {
+    let plugin_dir = ""
+    if std.sys.Env.var("PLUTO_GUARD_DIR") is .Some(d) && !d.is_empty() {
+        plugin_dir = d
+    } else {
+        let exe_dir = std.path.parent(self_exe) catch { NotFound {} => "." }
+        if (std.sys.Fs.exists(std.path.join(exe_dir, "libpluto_guard.so")) ?? false) {
+            plugin_dir = exe_dir
+        } else {
+            plugin_dir = "/usr/lib/pluto"
+        }
+    }
+    let assets_dir = ""
+    if std.sys.Env.var("PLUTO_ASSETS_DIR") is .Some(d) && !d.is_empty() {
+        assets_dir = d
+    } else {
+        let exe_dir = std.path.parent(self_exe) catch { NotFound {} => "." }
+        let parent_dir = std.path.parent(exe_dir) catch { NotFound {} => exe_dir.clone() }
+        if (std.sys.Fs.exists(std.path.join(exe_dir, "assets")) ?? false) {
+            assets_dir = std.path.join(exe_dir, "assets")
+        } else if (std.sys.Fs.exists(std.path.join(parent_dir, "assets")) ?? false) {
+            assets_dir = std.path.join(parent_dir, "assets")
+        } else if (std.sys.Fs.exists("/src/assets") ?? false) {
+            assets_dir = "/src/assets"
+        } else {
+            assets_dir = "/usr/share/pluto/assets"
+        }
+    }
+    (plugin_dir, assets_dir)
+}
+
+fn load_watch_script(assets_ui_dir: str) -> str needs { std.sys.Fs } {
+    let f1 = std.sys.Fs.read_text(std.path.join(assets_ui_dir, "page-fields.js")) catch {
+        std.sys.IoError { .. } => ""
+        std.Malformed { .. } => ""
+    }
+    let f2 = std.sys.Fs.read_text(std.path.join(assets_ui_dir, "page-watch.js")) catch {
+        std.sys.IoError { .. } => ""
+        std.Malformed { .. } => ""
+    }
+    "(() => { 'use strict';\n${f1}\n${f2}\n})()"
+}
+
+fn load_fill_script(assets_ui_dir: str) -> str needs { std.sys.Fs } {
+    let f1 = std.sys.Fs.read_text(std.path.join(assets_ui_dir, "page-fields.js")) catch {
+        std.sys.IoError { .. } => ""
+        std.Malformed { .. } => ""
+    }
+    let f2 = std.sys.Fs.read_text(std.path.join(assets_ui_dir, "page-fill.js")) catch {
+        std.sys.IoError { .. } => ""
+        std.Malformed { .. } => ""
+    }
+    "(login => { 'use strict';\n${f1}\n${f2}\n})"
+}
+
+fn exceptions_to_nl(s: Set<str>) -> str {
+    let items = s.items_view().to_vec()
+    std.text.join(items, "\n")
+}
+
+pub fn create_app(
+    gtk_app: std.ffi.MutPtr<u8>,
+    box_id: u64,
+    show_bar_flag: bool,
+    urls: Vec<str>,
+    ipc_cb: std.ffi.CFn<fn(u64, i32) -> ()>,
+) -> App needs { std.sys.Host, pluto_gtk.GtkSys } fails { std.sys.IoError } {
+    let self_exe = pluto_gtk.get_current_exe()
+    let dirs = resolve_data_dirs()
+    let data_dir = dirs.0
+    let cache_dir = dirs.1
+    let st = pluto_core.store.new_store(data_dir)?
+    std.sys.Fs.make_dir_all(cache_dir)?
+
+    let pa = resolve_plugin_and_assets_dirs(self_exe)
+    let plugin_dir = pa.0
+    let assets_dir = pa.1
+    let assets_ui_dir = std.path.join(assets_dir, "ui")
+
+    let settings = pluto_core.store.load_settings(st)
+    if show_bar_flag {
+        settings.always_show_bar = true
+    }
+    let recents = pluto_core.store.load_recents(st)
+
+    let psl_path = std.path.join(std.path.join(assets_dir, "psl"), "public_suffix_list.dat")
+    let psl_raw = std.sys.Fs.read_text(psl_path) catch {
+        std.sys.IoError { .. } => ""
+        std.Malformed { .. } => ""
+    }
+    let psl = if !psl_raw.is_empty() {
+        pluto_core.psl.parse(psl_raw)
+    } else {
+        pluto_core.psl.builtin_minimal()
+    }
+
+    // Load CSS
+    let css = std.sys.Fs.read_text(std.path.join(assets_ui_dir, "style.css")) catch {
+        std.sys.IoError { .. } => ""
+        std.Malformed { .. } => ""
+    }
+    if !css.is_empty() {
+        provide { std.mem.Arena } {
+            pluto_gtk.GtkSys.load_css(pluto_gtk.cstr(css))
+        }
+    }
+
+    // WebKit context + session + settings
+    let exc_nl = exceptions_to_nl(settings.site_exceptions)
+    let context: std.ffi.MutPtr<u8> = provide { std.mem.Arena } {
+        pluto_gtk.GtkSys.wk_context_new(pluto_gtk.cstr(plugin_dir), settings.magic_guard_enabled, pluto_gtk.cstr(exc_nl))
+    }
+    let web_dir = std.path.join(data_dir, "web")
+    let cookies_path = std.path.join(data_dir, "cookies.sqlite")
+    let session: std.ffi.MutPtr<u8> = provide { std.mem.Arena } {
+        pluto_gtk.GtkSys.wk_session_new(pluto_gtk.cstr(web_dir), pluto_gtk.cstr(cache_dir), pluto_gtk.cstr(cookies_path), true)
+    }
+    let web_settings = pluto_gtk.GtkSys.wk_settings_new(true)
+    let agent_web_settings = pluto_gtk.GtkSys.wk_settings_new(false)
+
+    // Build custom Stage + Pages + Chrome islands
+    let pages = pluto_gtk.GtkSys.pages_new()
+    let stage = pluto_gtk.GtkSys.stage_new(pages)
+    let ui = pluto_app.chrome.build_chrome(assets_ui_dir)
+
+    let nub_layer = pluto_gtk.GtkSys.stage_add_layer_one(stage, ui.nub, 3.0, 0.2)
+    let tabs_layer = pluto_gtk.GtkSys.stage_add_layer_one(stage, ui.tabs_panel, 16.0, 0.2)
+    let guard_layer = pluto_gtk.GtkSys.stage_add_layer_one(stage, ui.guard_panel, 16.0, 0.2)
+    let find_layer = pluto_gtk.GtkSys.stage_add_layer_one(stage, ui.find_panel, 16.0, 0.2)
+    let suggest_layer = pluto_gtk.GtkSys.stage_add_layer_one(stage, ui.suggest_panel, 16.0, 0.2)
+    let keys_layer = pluto_gtk.GtkSys.stage_add_layer_one(stage, ui.keys_panel, 16.0, 0.2)
+    let down_layer = pluto_gtk.GtkSys.stage_add_layer_one(stage, ui.down_panel, 16.0, 0.2)
+    let update_card_layer = pluto_gtk.GtkSys.stage_add_layer_one(stage, ui.update_card, 16.0, 0.2)
+    let agent_layer = pluto_gtk.GtkSys.stage_add_layer_one(stage, ui.agent_panel, 16.0, 0.2)
+    let agent_card_layer = pluto_gtk.GtkSys.stage_add_layer_one(stage, ui.agent_card, 16.0, 0.2)
+    let bar_layer = pluto_gtk.GtkSys.stage_add_layer_many(stage, ui.bar, ui.islands, ui.islands.len().to_u32(), 13.0, 0.25)
+    let toast_layer = pluto_gtk.GtkSys.stage_add_layer_one(stage, ui.toast, 14.0, 0.2)
+
+    let window = pluto_gtk.GtkSys.window_new(gtk_app, c"Pluto", 1280, 800, stage)
+    pluto_gtk.GtkSys.window_connect_maximized(window, pluto_app.chrome.TAG_WIN_MAXIMIZED)
+    pluto_gtk.GtkSys.window_connect_destroy(window, pluto_app.chrome.TAG_WIN_DESTROY)
+    pluto_gtk.GtkSys.wire_pointer_and_drag(window, stage, pages, ui.bar, ui.url)
+    pluto_gtk.GtkSys.add_key_controller(window, true, pluto_app.chrome.KEY_TAG_WINDOW)
+
+    let watch_script = load_watch_script(assets_ui_dir)
+    let fill_script = load_fill_script(assets_ui_dir)
+    let agent_script = pluto_app.agent.load_agent_page_script(assets_ui_dir)
+    let console_script = pluto_app.agent.load_console_script(assets_ui_dir)
+
+    let app = App {
+        started: true,
+        box_id,
+        data_dir,
+        cache_dir,
+        assets_dir,
+        assets_ui_dir,
+        plugin_dir,
+        self_exe,
+        want_restart: false,
+        window,
+        stage,
+        pages,
+        ui,
+        nub_layer,
+        bar_layer,
+        tabs_layer,
+        suggest_layer,
+        guard_layer,
+        keys_layer,
+        down_layer,
+        agent_layer,
+        agent_card_layer,
+        update_card_layer,
+        find_layer,
+        toast_layer,
+        context,
+        session,
+        agents_session: .None,
+        web_settings,
+        agent_web_settings,
+        watch_script,
+        fill_script,
+        agent_script,
+        console_script,
+        store: st,
+        settings,
+        recents,
+        psl,
+        tabs: [],
+        active_tab_id: 0,
+        next_tab_id: 1,
+        closed_urls: [],
+        trusted_hosts: Set.new(),
+        phishing_url: "",
+        phishing_host: "",
+        inside: false,
+        editing: false,
+        page_fullscreen: false,
+        panel: pluto_app.chrome.PANEL_NONE,
+        hover_kind: 0,
+        hide_turn: 0,
+        hover_turn: 0,
+        toast_turn: 0,
+        choices: [],
+        choice_idx: -1,
+        drawn_tabs_key: "",
+        draw_queued: false,
+        downloads: [],
+        next_dl_id: 1,
+        dl_finished_unseen: false,
+        dl_redraw_queued: false,
+        logins_infos: [],
+        logins_error: "",
+        logins_locked: false,
+        keys_subview: 0,
+        keys_revealed_id: 0,
+        keys_revealed_pw: "",
+        verified_at_ns: 0,
+        clip_turn: 0,
+        last_csv_path: "",
+        agent: pluto_app.agent.new_agent_state(),
+        upd_step: UPD_IDLE,
+        upd_release: .None,
+        upd_percent: 0,
+        upd_error: "",
+        upd_later: false,
+        upd_http_req: 0,
+        upd_http_kind: 0,
+        upd_deb_path: "",
+    }
+
+    open_first(mut app, urls)
+    pluto_gtk.GtkSys.stage_set_open(app.stage, app.nub_layer, true)
+    apply_bar(mut app)
+    if pluto_gtk.GtkSys.monitor_smaller_than(1280, 800) {
+        pluto_gtk.GtkSys.window_maximize(app.window)
+    }
+    pluto_gtk.GtkSys.window_present(app.window)
+
+    // Start agents IPC socket if enabled
+    pluto_app.agent.load_sites(mut app.agent, app.data_dir)
+    if app.settings.allow_agents {
+        start_agent_socket(mut app, ipc_cb)
+    }
+    // Start tab sleeping timer
+    if pluto_core.sleep_policy.delay_ms(app.settings.discard_after_minutes) is .Some(after_ms) {
+        let every = pluto_core.sleep_policy.check_interval_ms(after_ms)
+        let _ = pluto_gtk.GtkSys.timeout_repeat(every.to_u32(), pluto_app.chrome.TAG_TIMER_SLEEP, 0)
+    }
+    // Initial keyring reload after window appears
+    let _ = pluto_gtk.GtkSys.timeout_once(300, pluto_app.chrome.TAG_TIMER_LOGINS_INIT, 0)
+    // Start update check if updatable
+    if is_updatable(app) {
+        let _ = pluto_gtk.GtkSys.timeout_once(10000, pluto_app.chrome.TAG_TIMER_UPDATE_FIRST, 0)
+    }
+    draw_all(mut app)
+    app
+}
+
+fn find_tab_idx(app: App, id: u32) -> Option<u64> {
+    for i in 0..app.tabs.len() {
+        if app.tabs[i].id == id {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+fn active_tab_idx(app: App) -> Option<u64> {
+    find_tab_idx(app, app.active_tab_id)
+}
+
+fn tab_shown_url(tab: Tab) -> str {
+    if tab.url == START_URL { "" } else { tab.url.clone() }
+}
+
+// ── Tabs ────────────────────────────────────────────────────────────────
+
+pub fn open_tab(mut app: App, url: str, activate: bool, own: bool) -> u32 needs { std.sys.Fs, pluto_gtk.GtkSys } {
+    let sess = if own {
+        ensure_agents_session(mut app)
+    } else {
+        app.session
+    }
+    let wset = if own { app.agent_web_settings } else { app.web_settings }
+    let id = app.next_tab_id
+    app.next_tab_id += 1
+    let wv: std.ffi.MutPtr<u8> = provide { std.mem.Arena } {
+        pluto_gtk.GtkSys.wk_webview_new(app.context, sess, wset, .None, id, pluto_gtk.cstr(app.watch_script))
+    }
+    add_tab_view(mut app, id, wv, activate, own)
+    provide { std.mem.Arena } {
+        pluto_gtk.GtkSys.wk_load_uri(wv, pluto_gtk.cstr(url))
+    }
+    id
+}
+
+fn ensure_agents_session(mut app: App) -> std.ffi.MutPtr<u8> needs { pluto_gtk.GtkSys } {
+    if app.agents_session is .Some(s) {
+        return s
+    }
+    let ad = std.path.join(app.data_dir, "agents")
+    let ac = std.path.join(app.cache_dir, "agents")
+    let ck = std.path.join(ad, "cookies.sqlite")
+    let s: std.ffi.MutPtr<u8> = provide { std.mem.Arena } {
+        pluto_gtk.GtkSys.wk_session_new(pluto_gtk.cstr(ad), pluto_gtk.cstr(ac), pluto_gtk.cstr(ck), false)
+    }
+    app.agents_session = .Some(s)
+    s
+}
+
+fn add_tab_view(mut app: App, id: u32, wv: std.ffi.MutPtr<u8>, activate: bool, own: bool) needs { std.sys.Fs, pluto_gtk.GtkSys } {
+    if !app.console_script.is_empty() {
+        provide { std.mem.Arena } {
+            pluto_gtk.GtkSys.wk_add_console_script(wv, pluto_gtk.cstr(app.console_script))
+        }
+    }
+    let tab = Tab {
+        id,
+        view: wv,
+        own_by_agent: own,
+        shared_host: "",
+        url: "",
+        title: "",
+        loading: false,
+        can_back: false,
+        can_forward: false,
+        progress: 0.0,
+        hidden_since_ns: std.perf.now_ns(),
+        last_sound_ns: 0,
+        edited: false,
+        discarded: false,
+        related: false,
+        prompted: false,
+        attempt: .None,
+        guard_status: GUARD_LOADING,
+        blocked: Set.new(),
+        blocked_tab: 0,
+        crashed: false,
+        doc_count: 1,
+        sealed: false,
+        agent_in_use: false,
+        agent_last_used_ns: 0,
+    }
+    pluto_gtk.GtkSys.pages_add(app.pages, wv)
+    // Insert right after active tab
+    let insert_at = match active_tab_idx(app) {
+        .Some(i) => i + 1
+        .None => app.tabs.len()
+    }
+    let next: Vec<Tab> = []
+    for i in 0..insert_at {
+        next.push(clone_tab(app.tabs[i]))
+    }
+    next.push(move tab)
+    for i in insert_at..app.tabs.len() {
+        next.push(clone_tab(app.tabs[i]))
+    }
+    app.tabs = next
+    if activate {
+        activate_tab(mut app, id)
+    }
+    queue_draw(mut app)
+}
+
+fn clone_tab(t: Tab) -> Tab {
+    Tab {
+        id: t.id,
+        view: t.view,
+        own_by_agent: t.own_by_agent,
+        shared_host: t.shared_host.clone(),
+        url: t.url.clone(),
+        title: t.title.clone(),
+        loading: t.loading,
+        can_back: t.can_back,
+        can_forward: t.can_forward,
+        progress: t.progress,
+        hidden_since_ns: t.hidden_since_ns,
+        last_sound_ns: t.last_sound_ns,
+        edited: t.edited,
+        discarded: t.discarded,
+        related: t.related,
+        prompted: t.prompted,
+        attempt: .None,
+        guard_status: t.guard_status,
+        blocked: t.blocked.clone(),
+        blocked_tab: t.blocked_tab,
+        crashed: t.crashed,
+        doc_count: t.doc_count,
+        sealed: t.sealed,
+        agent_in_use: t.agent_in_use,
+        agent_last_used_ns: t.agent_last_used_ns,
+    }
+}
+
+pub fn activate_tab(mut app: App, id: u32) needs { std.sys.Fs, pluto_gtk.GtkSys } {
+    let .Some(idx) = find_tab_idx(app, id) else { return }
+    stop_editing(mut app)
+    let old_id = app.active_tab_id
+    app.active_tab_id = id
+    if old_id != id {
+        close_find(mut app)
+        pluto_gtk.GtkSys.set_visible(app.ui.guard_reload, false)
+        if find_tab_idx(app, old_id) is .Some(oi) {
+            app.tabs[oi].hidden_since_ns = std.perf.now_ns()
+        }
+    }
+    app.tabs[idx].hidden_since_ns = 0
+    let wv = app.tabs[idx].view
+    pluto_gtk.GtkSys.pages_show(app.pages, wv)
+    if app.tabs[idx].discarded {
+        app.tabs[idx].discarded = false
+        app.tabs[idx].guard_status = GUARD_LOADING
+        app.tabs[idx].loading = true
+        pluto_gtk.GtkSys.wk_reload(wv)
+    }
+    pluto_gtk.GtkSys.grab_focus(wv)
+    queue_draw(mut app)
+}
+
+pub fn step_tab(mut app: App, delta: i64) needs { std.sys.Fs, pluto_gtk.GtkSys } {
+    let n = app.tabs.len().to_i64()
+    if n == 0 {
+        return
+    }
+    let cur: i64 = match active_tab_idx(app) {
+        .Some(i) => i.to_i64()
+        .None => 0
+    }
+    let next = ((cur + delta) % n + n) % n
+    let id = app.tabs[next.to_u64()].id
+    activate_tab(mut app, id)
+}
+
+pub fn close_tab(mut app: App, id: u32) needs { std.sys.Fs, pluto_gtk.GtkSys } {
+    let .Some(at) = find_tab_idx(app, id) else { return }
+    let wv = app.tabs[at].view
+    let url = tab_shown_url(app.tabs[at])
+    let own = app.tabs[at].own_by_agent
+    if !url.is_empty() && !own {
+        app.closed_urls.push(move url)
+        if app.closed_urls.len() > 25 {
+            let trimmed: Vec<str> = []
+            for i in 1..app.closed_urls.len() {
+                trimmed.push(app.closed_urls[i].clone())
+            }
+            app.closed_urls = trimmed
+        }
+    }
+    let remaining: Vec<Tab> = []
+    for i in 0..app.tabs.len() {
+        if i != at {
+            remaining.push(Tab {
+                id: app.tabs[i].id,
+                view: app.tabs[i].view,
+                own_by_agent: app.tabs[i].own_by_agent,
+                shared_host: app.tabs[i].shared_host.clone(),
+                url: app.tabs[i].url.clone(),
+                title: app.tabs[i].title.clone(),
+                loading: app.tabs[i].loading,
+                can_back: app.tabs[i].can_back,
+                can_forward: app.tabs[i].can_forward,
+                progress: app.tabs[i].progress,
+                hidden_since_ns: app.tabs[i].hidden_since_ns,
+                last_sound_ns: app.tabs[i].last_sound_ns,
+                edited: app.tabs[i].edited,
+                discarded: app.tabs[i].discarded,
+                related: app.tabs[i].related,
+                prompted: app.tabs[i].prompted,
+                attempt: .None,
+                guard_status: app.tabs[i].guard_status,
+                blocked: app.tabs[i].blocked.clone(),
+                blocked_tab: app.tabs[i].blocked_tab,
+                crashed: app.tabs[i].crashed,
+                doc_count: app.tabs[i].doc_count,
+                sealed: app.tabs[i].sealed,
+                agent_in_use: app.tabs[i].agent_in_use,
+                agent_last_used_ns: app.tabs[i].agent_last_used_ns,
+            })
+        }
+    }
+    app.tabs = remaining
+    if app.tabs.is_empty() {
+        pluto_gtk.GtkSys.window_close(app.window)
+        return
+    }
+    if app.active_tab_id == id {
+        let next_idx = if at < app.tabs.len() { at } else { app.tabs.len() - 1 }
+        let next_id = app.tabs[next_idx].id
+        activate_tab(mut app, next_id)
+    } else {
+        queue_draw(mut app)
+    }
+    pluto_gtk.GtkSys.pages_remove(app.pages, wv)
+}
+
+fn open_first(mut app: App, urls: Vec<str>) needs { std.sys.Fs, pluto_gtk.GtkSys } {
+    let reopen_path = std.path.join(app.data_dir, "reopen.json")
+    let reopen_urls: Vec<str> = []
+    let active_idx: u64 = 0
+    let raw = std.sys.Fs.read_text(reopen_path) catch {
+        std.sys.IoError { .. } => ""
+        std.Malformed { .. } => ""
+    }
+    if !raw.is_empty() {
+        let _ = try std.sys.Fs.remove(reopen_path)
+        let c = std.json.Cursor.new(std.bytes.of_str(raw))
+        active_idx = (c.opt_u64("active") ?? .None) ?? 0
+        if (c.opt_field("urls") ?? .None) is .Some(arr) {
+            let ma = arr
+            let go = true
+            while go {
+                let el = ma.next_elem() catch { std.json.Bad { .. } => .None }
+                if el is .Some(item) {
+                    let u = item.as_str() catch { std.json.Bad { .. } => "" }
+                    if !u.is_empty() {
+                        reopen_urls.push(move u)
+                    }
+                } else {
+                    go = false
+                }
+            }
+        }
+    }
+    for i in 0..urls.len() {
+        reopen_urls.push(urls[i].clone())
+        active_idx = reopen_urls.len() - 1
+    }
+    if reopen_urls.is_empty() {
+        reopen_urls.push(START_URL.clone())
+    }
+    let last = if active_idx >= reopen_urls.len() { reopen_urls.len() - 1 } else { active_idx }
+    for i in 0..=last {
+        let _ = open_tab(mut app, reopen_urls[i], true, false)
+    }
+    let i = reopen_urls.len()
+    while i > last + 1 {
+        i -= 1
+        let _ = open_tab(mut app, reopen_urls[i], false, false)
+    }
+}
+
+// ── Showing / Hiding / Panels / Pointer ─────────────────────────────────
+
+fn docked(app: App) -> bool {
+    app.settings.always_show_bar
+}
+
+fn pinned(app: App) -> bool {
+    docked(app) || app.inside || app.editing || app.panel != pluto_app.chrome.PANEL_NONE
+}
+
+fn apply_bar(mut app: App) needs { pluto_gtk.GtkSys } {
+    let is_docked = docked(app) && !app.page_fullscreen
+    pluto_gtk.GtkSys.set_margins(app.pages, if is_docked { pluto_app.chrome.STRIP } else { 0 }, -1, -1, -1)
+    pluto_gtk.GtkSys.set_drawing(true)
+    pluto_gtk.GtkSys.switch_set_active(app.ui.show_bar, docked(app))
+    pluto_gtk.GtkSys.set_drawing(false)
+    if is_docked {
+        reveal(mut app)
+    } else {
+        hide_soon(mut app, HIDE_AFTER_MS)
+    }
+}
+
+fn reveal(mut app: App) needs { pluto_gtk.GtkSys } {
+    app.hide_turn += 1
+    if !app.page_fullscreen {
+        pluto_gtk.GtkSys.stage_set_open(app.stage, app.bar_layer, true)
+        pluto_gtk.GtkSys.stage_set_open(app.stage, app.nub_layer, false)
+    }
+    draw_cards(app)
+}
+
+fn hide_soon(mut app: App, delay_ms: u32) needs { pluto_gtk.GtkSys } {
+    app.hide_turn += 1
+    let turn = app.hide_turn
+    let _ = pluto_gtk.GtkSys.timeout_once(delay_ms, pluto_app.chrome.TAG_TIMER_HIDE, turn.to_i64())
+}
+
+fn hide_now(mut app: App) needs { pluto_gtk.GtkSys } {
+    pluto_gtk.GtkSys.stage_set_open(app.stage, app.bar_layer, false)
+    pluto_gtk.GtkSys.stage_set_open(app.stage, app.nub_layer, !app.page_fullscreen)
+    draw_cards(app)
+}
+
+fn opener_btn(app: App, panel: i32) -> Option<std.ffi.MutPtr<u8>> {
+    match panel {
+        1 => .Some(app.ui.tabs)
+        2 => .Some(app.ui.guard)
+        3 => .Some(app.ui.keys)
+        4 => .Some(app.ui.down)
+        5 => .Some(app.ui.agent)
+        _ => .None
+    }
+}
+
+fn panel_widget(app: App, panel: i32) -> Option<std.ffi.MutPtr<u8>> {
+    match panel {
+        1 => .Some(app.ui.tabs_panel)
+        2 => .Some(app.ui.guard_panel)
+        3 => .Some(app.ui.keys_panel)
+        4 => .Some(app.ui.down_panel)
+        5 => .Some(app.ui.agent_panel)
+        6 => .Some(app.ui.suggest_panel)
+        _ => .None
+    }
+}
+
+pub fn set_panel(mut app: App, panel: i32) needs { std.sys.Fs, pluto_gtk.GtkSys } {
+    let old = app.panel
+    if old == panel {
+        return
+    }
+    app.panel = panel
+    if old == pluto_app.chrome.PANEL_KEYS {
+        app.keys_subview = 0
+        app.keys_revealed_id = 0
+        app.keys_revealed_pw = ""
+    }
+    if panel != pluto_app.chrome.PANEL_NONE {
+        reveal(mut app)
+    }
+    pluto_gtk.GtkSys.stage_set_open(app.stage, app.tabs_layer, panel == pluto_app.chrome.PANEL_TABS)
+    pluto_gtk.GtkSys.stage_set_open(app.stage, app.guard_layer, panel == pluto_app.chrome.PANEL_GUARD)
+    pluto_gtk.GtkSys.stage_set_open(app.stage, app.keys_layer, panel == pluto_app.chrome.PANEL_KEYS)
+    pluto_gtk.GtkSys.stage_set_open(app.stage, app.down_layer, panel == pluto_app.chrome.PANEL_DOWN)
+    pluto_gtk.GtkSys.stage_set_open(app.stage, app.agent_layer, panel == pluto_app.chrome.PANEL_AGENT)
+    pluto_gtk.GtkSys.stage_set_open(app.stage, app.suggest_layer, panel == pluto_app.chrome.PANEL_SUGGEST)
+
+    if panel != pluto_app.chrome.PANEL_NONE {
+        place_panels(app)
+        pluto_gtk.GtkSys.after_next_frame(app.stage, pluto_app.chrome.TAG_PLACE_PANELS)
+    }
+    for p in 1..=5i32 {
+        if opener_btn(app, p) is .Some(btn) {
+            let open = panel == p
+            if open {
+                pluto_gtk.GtkSys.add_class(btn, c"open")
+            } else {
+                pluto_gtk.GtkSys.remove_class(btn, c"open")
+            }
+            pluto_gtk.GtkSys.set_accessible_expanded(btn, open)
+        }
+    }
+    if panel == pluto_app.chrome.PANEL_TABS {
+        check_default_browser(app)
+    } else if panel == pluto_app.chrome.PANEL_KEYS {
+        reload_logins(mut app)
+        draw_keys(mut app)
+    } else if panel == pluto_app.chrome.PANEL_DOWN {
+        app.dl_finished_unseen = false
+        draw_downloads(mut app)
+    } else if panel == pluto_app.chrome.PANEL_NONE {
+        hide_soon(mut app, HIDE_AFTER_MS)
+    }
+    draw_cards(app)
+}
+
+pub fn place_panels(app: App) needs { pluto_gtk.GtkSys } {
+    let ax: f64 = 0.0
+    let ay: f64 = 0.0
+    let aw: f64 = 0.0
+    let ah: f64 = 0.0
+    if pluto_gtk.GtkSys.compute_bounds(app.ui.address, app.stage, mut ax, mut ay, mut aw, mut ah) {
+        let sx = ax.to_i32()
+        pluto_gtk.GtkSys.set_margins(app.ui.suggest_panel, -1, -1, if sx < 0 { 0 } else { sx }, -1)
+        pluto_gtk.GtkSys.set_size_request(app.ui.suggest_panel, aw.to_i32(), -1)
+    }
+    let stage_w = pluto_gtk.GtkSys.widget_width(app.stage)
+    for p in 1..=5i32 {
+        let .Some(opener) = opener_btn(app, p) else { continue }
+        let .Some(widget) = panel_widget(app, p) else { continue }
+        let ox: f64 = 0.0
+        let oy: f64 = 0.0
+        let ow: f64 = 0.0
+        let oh: f64 = 0.0
+        if pluto_gtk.GtkSys.compute_bounds(opener, app.stage, mut ox, mut oy, mut ow, mut oh) {
+            let nat = pluto_gtk.GtkSys.widget_natural_width(widget)
+            let ms = pluto_gtk.GtkSys.widget_margin_start(widget)
+            let wreq = pluto_gtk.GtkSys.widget_width_request(widget)
+            let w = if nat - ms > wreq { nat - ms } else { wreq }
+            let most = if stage_w - w - 10 > 10 { stage_w - w - 10 } else { 10 }
+            let start = if p == pluto_app.chrome.PANEL_TABS {
+                ox.to_i32() - 4
+            } else {
+                (ox + ow).to_i32() + 4 - w
+            }
+            let clamped = if start < 10 { 10 } else if start > most { most } else { start }
+            pluto_gtk.GtkSys.set_margins(widget, -1, -1, clamped, -1)
+        }
+    }
+}
+
+fn widget_over(stage: std.ffi.MutPtr<u8>, w: std.ffi.MutPtr<u8>, x: f64, y: f64, reach: f64) -> bool needs { pluto_gtk.GtkSys } {
+    let bx: f64 = 0.0
+    let by: f64 = 0.0
+    let bw: f64 = 0.0
+    let bh: f64 = 0.0
+    if !pluto_gtk.GtkSys.compute_bounds(w, stage, mut bx, mut by, mut bw, mut bh) {
+        return false
+    }
+    x >= bx && x < bx + bw && y >= by - reach && y < by + bh
+}
+
+pub fn handle_pointer(mut app: App, kind: i32, x: f64, y: f64) needs { std.sys.Fs, pluto_gtk.GtkSys } {
+    if kind == 3 {
+        // Clicked on page
+        stop_editing(mut app)
+        set_panel(mut app, pluto_app.chrome.PANEL_NONE)
+        return
+    }
+    if kind == 4 {
+        // Window drag started
+        set_panel(mut app, pluto_app.chrome.PANEL_NONE)
+        return
+    }
+    if kind == 5 {
+        // Double click on bar gap
+        toggle_maximize(app)
+        return
+    }
+    let has_pos = kind == 0 || kind == 1
+    let shown = pluto_gtk.GtkSys.stage_is_open(app.stage, app.bar_layer)
+    let in_panel = false
+    if has_pos {
+        if panel_widget(app, app.panel) is .Some(pw) {
+            in_panel = widget_over(app.stage, pw, x, y, 10.0)
+        }
+    }
+    let edge = if shown { pluto_app.chrome.STRIP.to_f64() } else { 5.0 }
+    let inside = in_panel || (has_pos && y < edge)
+    if inside != app.inside {
+        app.inside = inside
+        if inside {
+            reveal(mut app)
+        } else {
+            hide_soon(mut app, HIDE_AFTER_MS)
+        }
+    }
+    let hover = 0
+    if has_pos && shown {
+        for p in 1..=5i32 {
+            if opener_btn(app, p) is .Some(btn) {
+                if widget_over(app.stage, btn, x, y, 0.0) {
+                    hover = p
+                    break
+                }
+            }
+        }
+        if hover == 0 && in_panel {
+            hover = 99
+        }
+    } else if in_panel {
+        hover = 99
+    }
+    if hover == app.hover_kind {
+        return
+    }
+    app.hover_kind = hover
+    app.hover_turn += 1
+    let turn = app.hover_turn
+    let keys_busy = is_keys_busy(app)
+    if hover >= 1 && hover <= 5 && !app.editing && app.panel != hover && !keys_busy {
+        let delay = if app.panel != pluto_app.chrome.PANEL_NONE { 0u32 } else { PANEL_OPENS_MS }
+        let packed = (turn.to_i64() << 8) | hover.to_i64()
+        let _ = pluto_gtk.GtkSys.timeout_once(delay, pluto_app.chrome.TAG_TIMER_HOVER, packed)
+    } else if hover == 0 && app.panel != pluto_app.chrome.PANEL_NONE && app.panel != pluto_app.chrome.PANEL_SUGGEST && !keys_busy {
+        let packed = turn.to_i64() << 8
+        let _ = pluto_gtk.GtkSys.timeout_once(PANEL_CLOSES_MS, pluto_app.chrome.TAG_TIMER_HOVER, packed)
+    }
+}
+
+fn is_keys_busy(app: App) -> bool {
+    if app.panel != pluto_app.chrome.PANEL_KEYS {
+        return false
+    }
+    if app.keys_subview != 0 {
+        return true
+    }
+    if active_tab_idx(app) is .Some(i) {
+        if app.tabs[i].attempt is .Some(att) && att.offered {
+            return true
+        }
+    }
+    false
+}
+
+fn toggle_maximize(app: App) needs { pluto_gtk.GtkSys } {
+    if pluto_gtk.GtkSys.window_is_maximized(app.window) {
+        pluto_gtk.GtkSys.window_unmaximize(app.window)
+    } else {
+        pluto_gtk.GtkSys.window_maximize(app.window)
+    }
+}
+
+// ── Address & Suggestions ───────────────────────────────────────────────
+
+fn start_editing(mut app: App) needs { std.sys.Fs, pluto_gtk.GtkSys } {
+    let url = match active_tab_idx(app) {
+        .Some(i) => tab_shown_url(app.tabs[i])
+        .None => ""
+    }
+    set_panel(mut app, pluto_app.chrome.PANEL_NONE)
+    app.editing = true
+    reveal(mut app)
+    pluto_gtk.GtkSys.add_class(app.ui.address, c"editing")
+    pluto_gtk.GtkSys.set_visible(app.ui.site, false)
+    pluto_gtk.GtkSys.set_visible(app.ui.url, true)
+    pluto_gtk.GtkSys.set_drawing(true)
+    provide { std.mem.Arena } {
+        pluto_gtk.GtkSys.text_set_text(app.ui.url, pluto_gtk.cstr(url))
+    }
+    pluto_gtk.GtkSys.set_drawing(false)
+    pluto_gtk.GtkSys.grab_focus(app.ui.url)
+    pluto_gtk.GtkSys.text_select_all(app.ui.url)
+    fill_suggestions(mut app, "")
+}
+
+fn stop_editing(mut app: App) needs { std.sys.Fs, pluto_gtk.GtkSys } {
+    if !app.editing {
+        return
+    }
+    app.editing = false
+    pluto_gtk.GtkSys.remove_class(app.ui.address, c"editing")
+    pluto_gtk.GtkSys.set_visible(app.ui.url, false)
+    pluto_gtk.GtkSys.set_visible(app.ui.site, true)
+    if app.panel == pluto_app.chrome.PANEL_SUGGEST {
+        set_panel(mut app, pluto_app.chrome.PANEL_NONE)
+    }
+    hide_soon(mut app, HIDE_AFTER_MS)
+}
+
+fn fill_suggestions(mut app: App, typed: str) needs { std.sys.Fs, pluto_gtk.GtkSys } {
+    let q = std.text.ascii_lower_str(typed.trim())
+    let choices: Vec<SuggestChoice> = []
+    let labels_title: Vec<str> = []
+    let labels_note: Vec<str> = []
+    let open_urls: Set<str> = Set.new()
+
+    if !q.is_empty() {
+        for i in 0..app.tabs.len() {
+            let t = app.tabs[i]
+            let u = tab_shown_url(t)
+            if choices.len() < 3 && t.id != app.active_tab_id && !u.is_empty() && !t.own_by_agent {
+                if std.text.ascii_lower_str(t.title).contains(q) || std.text.ascii_lower_str(u).contains(q) {
+                    choices.push(SuggestChoice { is_tab: true, tab_id: t.id, url: u.clone() })
+                    labels_title.push(if t.title.is_empty() { u.clone() } else { t.title.clone() })
+                    labels_note.push("Switch to tab")
+                    let _ = open_urls.insert(move u)
+                }
+            }
+        }
+    }
+    for i in 0..app.recents.len() {
+        if choices.len() >= 7 {
+            break
+        }
+        let r = app.recents[i]
+        if !open_urls.contains(r.url)
+            && (q.is_empty() || std.text.ascii_lower_str(r.title).contains(q) || std.text.ascii_lower_str(r.url).contains(q)) {
+            let host = match try std.url.parse(r.url) {
+                .Ok(u) => if u.host.starts_with("www.") { u.host[4..u.host.len()].clone() } else { u.host }
+                .Err(_) => ""
+            }
+            let title = if r.title.is_empty() { host.clone() } else { r.title.clone() }
+            choices.push(SuggestChoice { is_tab: false, tab_id: 0, url: r.url.clone() })
+            labels_title.push(move title)
+            labels_note.push(move host)
+        }
+    }
+
+    pluto_gtk.GtkSys.box_clear(app.ui.suggest_list)
+    for i in 0..choices.len() {
+        let row = pluto_gtk.GtkSys.box_new(false, 0)
+        pluto_gtk.GtkSys.add_class(row, c"row")
+        let inner = pluto_gtk.GtkSys.box_new(false, 10)
+        let ico: std.ffi.MutPtr<u8> = provide { std.mem.Arena } {
+            pluto_gtk.GtkSys.icon_new(pluto_gtk.cstr(pluto_app.icons.GLOBE))
+        }
+        let words = pluto_gtk.GtkSys.box_new(true, 0)
+        pluto_gtk.GtkSys.set_valign(words, pluto_gtk.ALIGN_CENTER)
+        pluto_gtk.GtkSys.box_append(words, pluto_app.chrome.make_label(labels_title[i], ["strong"], true, false))
+        pluto_gtk.GtkSys.box_append(words, pluto_app.chrome.make_label(labels_note[i], ["dim", "small"], true, false))
+        pluto_gtk.GtkSys.box_append(inner, ico)
+        pluto_gtk.GtkSys.box_append(inner, words)
+        let pick = pluto_gtk.GtkSys.button_new(c"", .Some(inner))
+        pluto_app.chrome.add_classes(pick, ["pick", "tall"])
+        pluto_gtk.GtkSys.set_hexpand(pick, true)
+        pluto_gtk.GtkSys.set_focus_on_click(pick, false)
+        pluto_gtk.GtkSys.button_on_click(pick, pluto_app.chrome.TAG_SUGGEST_PICK, i.to_i64())
+        pluto_gtk.GtkSys.box_append(row, pick)
+        pluto_gtk.GtkSys.box_append(app.ui.suggest_list, row)
+    }
+    pluto_gtk.GtkSys.set_visible(app.ui.clear_recents, q.is_empty() && !app.recents.is_empty())
+    let any = !choices.is_empty()
+    app.choices = choices
+    app.choice_idx = -1
+    set_panel(mut app, if any { pluto_app.chrome.PANEL_SUGGEST } else { pluto_app.chrome.PANEL_NONE })
+}
+
+fn step_choice(mut app: App, by: i32) needs { pluto_gtk.GtkSys } {
+    let n = app.choices.len().to_i32()
+    if n == 0 {
+        return
+    }
+    let now = if app.choice_idx < 0 { 0 } else { app.choice_idx + 1 }
+    let span = n + 1
+    let next = ((now + by) % span + span) % span
+    app.choice_idx = if next > 0 { next - 1 } else { -1 }
+    pluto_gtk.GtkSys.set_child_class_at(app.ui.suggest_list, next, c"at")
+}
+
+fn accept_choice(mut app: App, idx: i32) needs { std.sys.Fs, pluto_gtk.GtkSys } {
+    if idx < 0 || idx.to_u64() >= app.choices.len() {
+        return
+    }
+    let is_tab = app.choices[idx.to_u64()].is_tab
+    let tab_id = app.choices[idx.to_u64()].tab_id
+    let url = app.choices[idx.to_u64()].url.clone()
+    stop_editing(mut app)
+    if is_tab {
+        activate_tab(mut app, tab_id)
+    } else if active_tab_idx(app) is .Some(ti) {
+        let wv = app.tabs[ti].view
+        provide { std.mem.Arena } {
+            pluto_gtk.GtkSys.wk_load_uri(wv, pluto_gtk.cstr(url))
+        }
+        pluto_gtk.GtkSys.grab_focus(wv)
+    }
+}
+
+// ── Find ────────────────────────────────────────────────────────────────
+
+fn open_find(mut app: App) needs { pluto_gtk.GtkSys } {
+    pluto_gtk.GtkSys.stage_set_open(app.stage, app.find_layer, true)
+    pluto_gtk.GtkSys.grab_focus(app.ui.find_text)
+    pluto_gtk.GtkSys.text_select_all(app.ui.find_text)
+}
+
+fn close_find(mut app: App) needs { pluto_gtk.GtkSys } {
+    if pluto_gtk.GtkSys.stage_is_open(app.stage, app.find_layer) {
+        if active_tab_idx(app) is .Some(ti) {
+            pluto_gtk.GtkSys.wk_find_finish(app.tabs[ti].view)
+        }
+        pluto_gtk.GtkSys.label_set_text(app.ui.find_count, c"")
+        pluto_gtk.GtkSys.stage_set_open(app.stage, app.find_layer, false)
+        if active_tab_idx(app) is .Some(ti) {
+            pluto_gtk.GtkSys.grab_focus(app.tabs[ti].view)
+        }
+    }
+}
+
+// ── Keyboard Shortcuts ──────────────────────────────────────────────────
+
+pub fn handle_key(mut app: App, tag: u64, keyval: u32, mods: u32) -> i32 needs { std.sys.Fs, pluto_gtk.GtkSys } {
+    if tag == pluto_app.chrome.KEY_TAG_URL {
+        if keyval == 0xff54 { // Down
+            step_choice(mut app, 1)
+            return 1
+        }
+        if keyval == 0xff52 { // Up
+            step_choice(mut app, -1)
+            return 1
+        }
+        return 0
+    }
+    let ctrl = (mods & pluto_gtk.MOD_CTRL) != 0
+    let shift = (mods & pluto_gtk.MOD_SHIFT) != 0
+    let alt = (mods & pluto_gtk.MOD_ALT) != 0
+    let low = if keyval >= 65 && keyval <= 90 { keyval + 32 } else { keyval }
+
+    if ctrl && !shift && !alt && (low == 't' || low == 'n') {
+        let _ = open_tab(mut app, START_URL, true, false)
+        start_editing(mut app)
+        return 1
+    }
+    if ctrl && !shift && !alt && (low == 'w' || keyval == 0xffc1) {
+        close_tab(mut app, app.active_tab_id)
+        return 1
+    }
+    if ctrl && shift && !alt && low == 't' {
+        if !app.closed_urls.is_empty() {
+            let last_url = app.closed_urls[app.closed_urls.len() - 1].clone()
+            let _ = app.closed_urls.pop() catch { NotFound {} => "" }
+            let _ = open_tab(mut app, last_url, true, false)
+        }
+        return 1
+    }
+    if ctrl && !shift && !alt && (keyval == 0xff09 || keyval == 0xff56) { // Tab / Page_Down
+        step_tab(mut app, 1)
+        return 1
+    }
+    if ctrl && !alt && ((shift && (keyval == 0xff09 || keyval == 0xfe20)) || (!shift && keyval == 0xff55)) {
+        step_tab(mut app, -1)
+        return 1
+    }
+    if (ctrl && !shift && !alt && low == 'l')
+        || (!ctrl && !shift && alt && low == 'd')
+        || (!ctrl && !shift && !alt && keyval == 0xffc3) { // F6
+        start_editing(mut app)
+        return 1
+    }
+    if (ctrl && !shift && !alt && low == 'r') || (!ctrl && !shift && !alt && keyval == 0xffc2) { // F5
+        if active_tab_idx(app) is .Some(i) { pluto_gtk.GtkSys.wk_reload(app.tabs[i].view) }
+        return 1
+    }
+    if ctrl && shift && !alt && low == 'r' {
+        if active_tab_idx(app) is .Some(i) { pluto_gtk.GtkSys.wk_reload_bypass_cache(app.tabs[i].view) }
+        return 1
+    }
+    if !ctrl && !shift && alt && keyval == 0xff51 { // Alt+Left
+        if active_tab_idx(app) is .Some(i) { pluto_gtk.GtkSys.wk_go_back(app.tabs[i].view) }
+        return 1
+    }
+    if !ctrl && !shift && alt && keyval == 0xff53 { // Alt+Right
+        if active_tab_idx(app) is .Some(i) { pluto_gtk.GtkSys.wk_go_forward(app.tabs[i].view) }
+        return 1
+    }
+    if ctrl && !shift && !alt && low == 'f' {
+        open_find(mut app)
+        return 1
+    }
+    if ctrl && !shift && !alt && low == 'p' {
+        if active_tab_idx(app) is .Some(i) { pluto_gtk.GtkSys.wk_print(app.tabs[i].view, app.window) }
+        return 1
+    }
+    if ctrl && !alt && (keyval == '+' || keyval == '=' || keyval == 0xffab) {
+        zoom_active(app, 1.1)
+        return 1
+    }
+    if ctrl && !shift && !alt && (keyval == '-' || keyval == 0xffad) {
+        zoom_active(app, 1.0 / 1.1)
+        return 1
+    }
+    if ctrl && !shift && !alt && (keyval == '0' || keyval == 0xffb0) {
+        if active_tab_idx(app) is .Some(i) { pluto_gtk.GtkSys.wk_set_zoom(app.tabs[i].view, 1.0) }
+        return 1
+    }
+    if ctrl && !shift && !alt && keyval >= '1' && keyval <= '9' {
+        let one: u32 = '1'
+        let n = (keyval - one).to_u64()
+        let idx = if n == 8 { if app.tabs.len() > 0 { app.tabs.len() - 1 } else { 0 } } else { n }
+        if idx < app.tabs.len() {
+            let id = app.tabs[idx].id
+            activate_tab(mut app, id)
+        }
+        return 1
+    }
+    if !ctrl && !shift && !alt && keyval == 0xffc8 { // F11
+        if pluto_gtk.GtkSys.window_is_fullscreen(app.window) {
+            pluto_gtk.GtkSys.window_unfullscreen(app.window)
+        } else {
+            pluto_gtk.GtkSys.window_fullscreen(app.window)
+        }
+        return 1
+    }
+    if !ctrl && !shift && !alt && keyval == 0xffc9 { // F12
+        if active_tab_idx(app) is .Some(i) { pluto_gtk.GtkSys.wk_show_inspector(app.tabs[i].view) }
+        return 1
+    }
+    if !ctrl && !shift && !alt && keyval == 0xff1b { // Escape
+        if app.editing || app.panel != pluto_app.chrome.PANEL_NONE || pluto_gtk.GtkSys.stage_is_open(app.stage, app.find_layer) {
+            stop_editing(mut app)
+            set_panel(mut app, pluto_app.chrome.PANEL_NONE)
+            close_find(mut app)
+            if active_tab_idx(app) is .Some(i) { pluto_gtk.GtkSys.grab_focus(app.tabs[i].view) }
+            return 1
+        }
+    }
+    0
+}
+
+fn zoom_active(app: App, factor: f64) needs { pluto_gtk.GtkSys } {
+    if active_tab_idx(app) is .Some(i) {
+        let z = pluto_gtk.GtkSys.wk_get_zoom(app.tabs[i].view) * factor
+        let clamped = if z < 0.3 { 0.3 } else if z > 5.0 { 5.0 } else { z }
+        pluto_gtk.GtkSys.wk_set_zoom(app.tabs[i].view, clamped)
+    }
+}
+
+// ── Toast & Guard Sync ──────────────────────────────────────────────────
+
+pub fn show_toast(mut app: App, msg: str) needs { pluto_gtk.GtkSys } {
+    provide { std.mem.Arena } {
+        pluto_gtk.GtkSys.label_set_text(app.ui.toast_text, pluto_gtk.cstr(msg))
+    }
+    pluto_gtk.GtkSys.stage_set_open(app.stage, app.toast_layer, true)
+    app.toast_turn += 1
+    let t = app.toast_turn
+    let _ = pluto_gtk.GtkSys.timeout_once(6000, pluto_app.chrome.TAG_TIMER_TOAST, t.to_i64())
+}
+
+fn guard_changed(mut app: App) needs { std.sys.Fs, pluto_gtk.GtkSys } {
+    pluto_core.store.save_settings(app.store, app.settings)
+    let exc_nl = exceptions_to_nl(app.settings.site_exceptions)
+    provide { std.mem.Arena } {
+        pluto_gtk.GtkSys.wk_context_update_guard(app.context, app.settings.magic_guard_enabled, pluto_gtk.cstr(exc_nl))
+    }
+    let has_site = match active_tab_idx(app) {
+        .Some(i) => !tab_shown_url(app.tabs[i]).is_empty()
+        .None => false
+    }
+    pluto_gtk.GtkSys.set_visible(app.ui.guard_reload, has_site)
+    queue_draw(mut app)
+}
+
+// ── Downloads ───────────────────────────────────────────────────────────
+
+fn downloads_folder() -> str needs { pluto_gtk.GtkSys } {
+    let d = pluto_gtk.get_user_dir(2)
+    if !d.is_empty() { return d }
+    std.path.join(pluto_gtk.get_user_dir(3), "Downloads")
+}
+
+fn busy_elsewhere(app: App) -> bool {
+    app.editing || app.keys_subview != 0 || app.page_fullscreen
+}
+
+fn find_dl_idx(app: App, id: u32) -> Option<u64> {
+    for i in 0..app.downloads.len() {
+        if app.downloads[i].id == id {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+fn is_downloading(app: App) -> bool {
+    for i in 0..app.downloads.len() {
+        if app.downloads[i].state == DL_RUNNING { return true }
+    }
+    false
+}
+
+fn downloads_into_tab(app: App, wv: std.ffi.MutPtr<u8>) -> bool {
+    let raw = wv.raw()
+    for i in 0..app.downloads.len() {
+        if app.downloads[i].state == DL_RUNNING && app.downloads[i].webview_raw == raw {
+            return true
+        }
+    }
+    false
+}
+
+fn queue_downloads_redraw(mut app: App) needs { pluto_gtk.GtkSys } {
+    if !app.dl_redraw_queued {
+        app.dl_redraw_queued = true
+        let _ = pluto_gtk.GtkSys.timeout_once(DL_THROTTLE_MS, pluto_app.chrome.TAG_DL_REDRAW, 0)
+    }
+}
+
+fn draw_downloads(mut app: App) needs { std.sys.Fs, pluto_gtk.GtkSys } {
+    let running: u64 = 0
+    let finished_any = false
+    for i in 0..app.downloads.len() {
+        if app.downloads[i].state == DL_RUNNING {
+            running += 1
+        } else {
+            finished_any = true
+        }
+    }
+    pluto_gtk.GtkSys.set_visible(app.ui.down_badge, running > 0 || app.dl_finished_unseen)
+    let badge_lbl = if running == 0 { "✓" } else { "${running}" }
+    provide { std.mem.Arena } {
+        pluto_gtk.GtkSys.label_set_text(app.ui.down_badge, pluto_gtk.cstr(badge_lbl))
+    }
+    let empty_list = app.downloads.is_empty()
+    pluto_gtk.GtkSys.set_visible(app.ui.down_nothing, empty_list)
+    pluto_gtk.GtkSys.set_visible(app.ui.down_scroller, !empty_list)
+    pluto_gtk.GtkSys.set_sensitive(app.ui.down_clear, finished_any)
+
+    pluto_gtk.GtkSys.box_clear(app.ui.down_list)
+    for i in 0..app.downloads.len() {
+        let d = app.downloads[i]
+        let name = if d.path.is_empty() { "Starting…" } else { pluto_core.download_path.safe_filename(d.path) }
+        let here = !d.path.is_empty() && (std.sys.Fs.exists(d.path) ?? false)
+        let words = pluto_gtk.GtkSys.box_new(true, 0)
+        pluto_gtk.GtkSys.set_valign(words, pluto_gtk.ALIGN_CENTER)
+        pluto_gtk.GtkSys.box_append(words, pluto_app.chrome.make_label(name, ["strong"], true, false))
+        let about_txt = if d.state == DL_RUNNING {
+            if d.total > 0 {
+                "${pluto_core.download_path.format_size(d.received)} of ${pluto_core.download_path.format_size(d.total)}"
+            } else {
+                pluto_core.download_path.format_size(d.received)
+            }
+        } else if d.state == DL_DONE && here {
+            let sz = pluto_core.download_path.format_size(d.received)
+            if d.site.is_empty() { sz } else { "${sz} · ${d.site}" }
+        } else if d.state == DL_DONE {
+            "Moved or deleted"
+        } else {
+            d.problem.clone()
+        }
+        pluto_gtk.GtkSys.box_append(words, pluto_app.chrome.make_label(about_txt, ["dim", "small"], true, false))
+        let inner = pluto_gtk.GtkSys.box_new(false, 10)
+        let ico: std.ffi.MutPtr<u8> = provide { std.mem.Arena } {
+            pluto_gtk.GtkSys.icon_new(pluto_gtk.cstr(pluto_app.icons.FILE))
+        }
+        pluto_gtk.GtkSys.box_append(inner, ico)
+        pluto_gtk.GtkSys.box_append(inner, words)
+        let open_btn = pluto_gtk.GtkSys.button_new(c"", .Some(inner))
+        pluto_app.chrome.add_classes(open_btn, ["pick", "tall"])
+        pluto_gtk.GtkSys.set_hexpand(open_btn, true)
+        pluto_gtk.GtkSys.set_sensitive(open_btn, d.state == DL_DONE && here)
+        provide { std.mem.Arena } {
+            pluto_gtk.GtkSys.set_accessible_label(open_btn, pluto_gtk.cstr("Open ${name}"))
+        }
+        pluto_gtk.GtkSys.button_on_click(open_btn, pluto_app.chrome.TAG_DL_OPEN_ITEM, d.id.to_i64())
+        let row = pluto_gtk.GtkSys.box_new(false, 0)
+        pluto_gtk.GtkSys.add_class(row, c"row")
+        pluto_gtk.GtkSys.box_append(row, open_btn)
+        if d.state == DL_RUNNING {
+            let cancel_btn = pluto_app.chrome.make_row_button(pluto_app.icons.CLOSE, "Cancel", pluto_app.chrome.TAG_DL_CANCEL_ITEM, d.id.to_i64())
+            pluto_gtk.GtkSys.box_append(row, cancel_btn)
+        } else if d.state == DL_DONE && here {
+            let show_btn = pluto_app.chrome.make_row_button(pluto_app.icons.FOLDER, "Show in folder", pluto_app.chrome.TAG_DL_SHOW_ITEM, d.id.to_i64())
+            pluto_gtk.GtkSys.box_append(row, show_btn)
+        }
+        pluto_gtk.GtkSys.box_append(app.ui.down_list, row)
+        if d.state == DL_RUNNING {
+            let pb = pluto_gtk.GtkSys.progress_new()
+            pluto_gtk.GtkSys.add_class(pb, c"thin")
+            pluto_gtk.GtkSys.set_margins(pb, -1, -1, 8, 8)
+            if d.total > 0 {
+                pluto_gtk.GtkSys.progress_set_fraction(pb, d.received.to_f64() / d.total.to_f64())
+            } else {
+                pluto_gtk.GtkSys.progress_pulse(pb)
+            }
+            pluto_gtk.GtkSys.box_append(app.ui.down_list, pb)
+        }
+    }
+}
+
+// ── Keyring / Passwords ─────────────────────────────────────────────────
+
+fn vault_read(app: App) -> Result<pluto_core.vault.Logins, (i32, str)> needs { pluto_gtk.GtkSys } {
+    let out = std.bytes.Bytes.zeroed(524288)
+    let err_buf = std.bytes.Bytes.zeroed(512)
+    let out_len: u64 = 0
+    let code: i32 = provide { std.mem.Arena } {
+        pluto_gtk.GtkSys.keyring_load(
+            pluto_gtk.cstr(app.data_dir),
+            mut out.slice_mut(0, 524288),
+            524288,
+            mut out_len,
+            mut err_buf.slice_mut(0, 512),
+            512,
+        )
+    }
+    if code == 1 {
+        return .Ok(pluto_core.vault.empty_logins())
+    }
+    if code != 0 {
+        let msg = c_buf_str(err_buf.view_of())
+        return .Err((code, msg))
+    }
+    let cap = if out_len > 524288 { 524288 } else { out_len }
+    let json_text = std.text.from_utf8_lossy(out.view_of()[0..cap])
+    let parsed = try pluto_core.vault.decode_logins(json_text)
+    match parsed {
+        .Ok(l) => .Ok(l)
+        .Err(_) => .Err((-3, "Saved passwords could not be read."))
+    }
+}
+
+fn vault_store(app: App, logins: pluto_core.vault.Logins) -> Result<(), (i32, str)> needs { pluto_gtk.GtkSys } {
+    let json_text = pluto_core.vault.encode_logins(logins)
+    let bytes = std.bytes.of_str(json_text)
+    let err_buf = std.bytes.Bytes.zeroed(512)
+    let code: i32 = provide { std.mem.Arena } {
+        pluto_gtk.GtkSys.keyring_store(
+            pluto_gtk.cstr(app.data_dir),
+            bytes,
+            bytes.len(),
+            mut err_buf.slice_mut(0, 512),
+            512,
+        )
+    }
+    if code != 0 {
+        return .Err((code, c_buf_str(err_buf.view_of())))
+    }
+    .Ok(())
+}
+
+fn c_buf_str(bytes: [u8]) -> str {
+    let nul = std.bytes.find_byte(bytes, 0, bytes.len(), 0)
+    std.text.from_utf8_lossy(bytes[0..nul])
+}
+
+fn reload_logins(mut app: App) needs { pluto_gtk.GtkSys } {
+    match vault_read(app) {
+        .Ok(l) => {
+            app.logins_infos = pluto_core.vault.infos(l)
+            app.logins_error = ""
+            app.logins_locked = false
+        }
+        .Err(e) => {
+            app.logins_infos = []
+            app.logins_error = e.1
+            app.logins_locked = e.0 == -1
+        }
+    }
+    queue_draw(mut app)
+}
+
+fn draw_keys(mut app: App) needs { pluto_gtk.GtkSys } {
+    let active_url = match active_tab_idx(app) {
+        .Some(i) => app.tabs[i].url.clone()
+        .None => ""
+    }
+    let has_offer = false
+    if active_tab_idx(app) is .Some(i) {
+        if app.tabs[i].attempt is .Some(att) && att.offered {
+            has_offer = true
+            provide { std.mem.Arena } {
+                pluto_gtk.GtkSys.label_set_text(app.ui.keys_offer_title, pluto_gtk.cstr(if att.is_update { "Update this password?" } else { "Save this password?" }))
+                pluto_gtk.GtkSys.label_set_text(app.ui.keys_offer_site, pluto_gtk.cstr(att.site))
+            }
+        }
+    }
+    pluto_gtk.GtkSys.set_visible(app.ui.keys_offer, has_offer && app.keys_subview == 0)
+    pluto_gtk.GtkSys.set_visible(app.ui.keys_main, app.keys_subview == 0)
+    pluto_gtk.GtkSys.set_visible(app.ui.keys_add, app.keys_subview == 1)
+    pluto_gtk.GtkSys.set_visible(app.ui.keys_import, app.keys_subview == 2)
+
+    let matching: Vec<pluto_core.vault.LoginInfo> = []
+    for i in 0..app.logins_infos.len() {
+        let info = app.logins_infos[i]
+        if pluto_core.vault.fits(app.psl, info.site, active_url) {
+            matching.push(pluto_core.vault.LoginInfo { id: info.id, site: info.site.clone(), username: info.username.clone() })
+        }
+    }
+    pluto_gtk.GtkSys.set_visible(app.ui.keys_badge, !matching.is_empty() || has_offer)
+    let badge_s = if has_offer { "•" } else { "${matching.len()}" }
+    provide { std.mem.Arena } {
+        pluto_gtk.GtkSys.label_set_text(app.ui.keys_badge, pluto_gtk.cstr(badge_s))
+    }
+
+    // "For this site" list
+    pluto_gtk.GtkSys.set_visible(app.ui.keys_here, !matching.is_empty())
+    pluto_gtk.GtkSys.box_clear(app.ui.keys_here_list)
+    for i in 0..matching.len() {
+        let m = matching[i]
+        let row = pluto_gtk.GtkSys.box_new(false, 0)
+        pluto_gtk.GtkSys.add_class(row, c"row")
+        let who = if m.username.is_empty() { "(no username)" } else { m.username.clone() }
+        let pick = pluto_app.chrome.make_text_button("Fill ${who}", ["pick"], pluto_app.chrome.TAG_KEYS_FILL, m.id.to_i64())
+        pluto_gtk.GtkSys.set_hexpand(pick, true)
+        pluto_gtk.GtkSys.box_append(row, pick)
+        pluto_gtk.GtkSys.box_append(app.ui.keys_here_list, row)
+    }
+
+    // Error / empty / unlock note
+    pluto_gtk.GtkSys.set_visible(app.ui.keys_find, !app.logins_infos.is_empty())
+    let note_txt = if !app.logins_error.is_empty() {
+        app.logins_error.clone()
+    } else if app.logins_infos.is_empty() {
+        "No passwords yet"
+    } else {
+        ""
+    }
+    pluto_gtk.GtkSys.set_visible(app.ui.keys_note, !note_txt.is_empty())
+    provide { std.mem.Arena } {
+        pluto_gtk.GtkSys.label_set_text(app.ui.keys_note, pluto_gtk.cstr(note_txt))
+    }
+    pluto_gtk.GtkSys.set_visible(app.ui.keys_unlock_btn, app.logins_locked)
+
+    // All logins list (filtered by search)
+    let q = std.text.ascii_lower_str(pluto_gtk.get_text_str(app.ui.keys_find).trim())
+    pluto_gtk.GtkSys.box_clear(app.ui.keys_list)
+    let shown: u64 = 0
+    for i in 0..app.logins_infos.len() {
+        if shown >= 200 { break }
+        let info = app.logins_infos[i]
+        if !q.is_empty()
+            && !std.text.ascii_lower_str(info.site).contains(q)
+            && !std.text.ascii_lower_str(info.username).contains(q) {
+            continue
+        }
+        shown += 1
+        let row = pluto_gtk.GtkSys.box_new(false, 4)
+        pluto_gtk.GtkSys.add_class(row, c"row")
+        let words = pluto_gtk.GtkSys.box_new(true, 0)
+        pluto_gtk.GtkSys.set_hexpand(words, true)
+        pluto_gtk.GtkSys.box_append(words, pluto_app.chrome.make_label(info.site, ["strong"], true, false))
+        let sub = if app.keys_revealed_id == info.id {
+            "${info.username} · ${app.keys_revealed_pw}"
+        } else {
+            info.username.clone()
+        }
+        pluto_gtk.GtkSys.box_append(words, pluto_app.chrome.make_label(sub, ["dim", "small"], true, false))
+        pluto_gtk.GtkSys.box_append(row, words)
+        pluto_gtk.GtkSys.box_append(row, pluto_app.chrome.make_row_button(pluto_app.icons.COPY, "Copy password", pluto_app.chrome.TAG_KEYS_COPY, info.id.to_i64()))
+        let eye_lbl = if app.keys_revealed_id == info.id { "Hide password" } else { "Show password" }
+        pluto_gtk.GtkSys.box_append(row, pluto_app.chrome.make_row_button(pluto_app.icons.EYE, eye_lbl, pluto_app.chrome.TAG_KEYS_REVEAL, info.id.to_i64()))
+        pluto_gtk.GtkSys.box_append(row, pluto_app.chrome.make_row_button(pluto_app.icons.CLOSE, "Delete", pluto_app.chrome.TAG_KEYS_DELETE, info.id.to_i64()))
+        pluto_gtk.GtkSys.box_append(app.ui.keys_list, row)
+    }
+}
+
+fn fill_login_in_active_tab(mut app: App, login_id: u32) needs { pluto_gtk.GtkSys } {
+    let .Some(ti) = active_tab_idx(app) else { return }
+    let tab_url = app.tabs[ti].url.clone()
+    let tab_id = app.tabs[ti].id
+    let wv = app.tabs[ti].view
+    match vault_read(app) {
+        .Ok(logins) => {
+            if pluto_core.vault.get_login(logins, login_id) is .Some(l) {
+                if !pluto_core.vault.fits(app.psl, l.site, tab_url) {
+                    return
+                }
+                let orig = pluto_core.vault.origin(tab_url) ?? ""
+                let payload = "{\"origin\":${std.json.encode(orig)},\"username\":${std.json.encode(l.username)},\"password\":${std.json.encode(l.password)}}"
+                let js = "${app.fill_script}(${payload})"
+                app.tabs[ti].sealed = true
+                provide { std.mem.Arena } {
+                    pluto_gtk.GtkSys.wk_eval_js(wv, tab_id, 0, pluto_gtk.cstr(js), c"PlutoLogins")
+                }
+                pluto_gtk.GtkSys.grab_focus(wv)
+            }
+        }
+        .Err(e) => show_toast(mut app, e.1)
+    }
+}
+
+fn request_secret_action(mut app: App, kind: i32, login_id: u32) needs { std.sys.Env, pluto_gtk.GtkSys } {
+    // kind: 1 = copy, 2 = reveal
+    let now = std.perf.now_ns()
+    let skip_hello = std.sys.Env.var("PLUTO_TEST_NO_HELLO").is_some()
+    if skip_hello || (app.verified_at_ns != 0 && (now - app.verified_at_ns) < VERIFIED_FOR_NS) {
+        run_secret_action(mut app, kind, login_id)
+        return
+    }
+    let packed = (kind.to_i64() << 32) | login_id.to_i64()
+    pluto_gtk.GtkSys.pkcheck_async(pluto_app.chrome.TAG_KEYS_PKCHECK_DONE, packed)
+}
+
+fn run_secret_action(mut app: App, kind: i32, login_id: u32) needs { pluto_gtk.GtkSys } {
+    match vault_read(app) {
+        .Ok(logins) => {
+            if pluto_core.vault.get_login(logins, login_id) is .Some(l) {
+                if kind == 1 {
+                    provide { std.mem.Arena } {
+                        pluto_gtk.GtkSys.clipboard_set(pluto_gtk.cstr(l.password))
+                    }
+                    app.clip_turn += 1
+                    let t = app.clip_turn
+                    let _ = pluto_gtk.GtkSys.timeout_once(CLIP_CLEAR_MS, pluto_app.chrome.TAG_KEYS_CLIP_CLEAR, t.to_i64())
+                    show_toast(mut app, "Password copied. Clipboard clears in 45 seconds.")
+                } else {
+                    app.keys_revealed_id = login_id
+                    app.keys_revealed_pw = l.password
+                    draw_keys(mut app)
+                }
+            }
+        }
+        .Err(e) => show_toast(mut app, e.1)
+    }
+}
+
+fn generate_password() -> str needs { std.sys.Random } {
+    let chars = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789!@#$%&*-_"
+    let out = std.bytes.Bytes.with_capacity(20)
+    let n = chars.len()
+    for _ in 0..20u64 {
+        let idx = std.rand.below(65) catch { std.os.Errno { .. } => 0 }
+        let safe = if idx < n { idx } else { 0 }
+        out.push_byte(chars.byte(safe))
+    }
+    out.to_str() ?? "PlutoPass1234!"
+}
+
+// ── Agents & IPC ────────────────────────────────────────────────────────
+
+pub fn start_agent_socket(mut app: App, ipc_cb: std.ffi.CFn<fn(u64, i32) -> ()>) needs { std.sys.Env, pluto_gtk.GtkSys } {
+    if app.agent.listen_fd >= 0 {
+        return
+    }
+    let path = pluto_app.pipe.socket_path(app.data_dir)
+    let fd: i32 = provide { std.mem.Arena } {
+        pluto_gtk.GtkSys.ipc_listen(pluto_gtk.cstr(path))
+    }
+    if fd >= 0 {
+        app.agent.listen_fd = fd
+        app.agent.sock_path = path
+        app.agent.listen_watch_id = pluto_gtk.GtkSys.ipc_watch_listener(fd, app.box_id, ipc_cb)
+    }
+}
+
+pub fn stop_agent_socket(mut app: App) needs { pluto_gtk.GtkSys } {
+    if app.agent.listen_watch_id != 0 {
+        pluto_gtk.GtkSys.source_remove(app.agent.listen_watch_id)
+        app.agent.listen_watch_id = 0
+    }
+    if app.agent.listen_fd >= 0 {
+        pluto_gtk.GtkSys.ipc_close(app.agent.listen_fd)
+        app.agent.listen_fd = -1
+    }
+    if !app.agent.sock_path.is_empty() {
+        provide { std.mem.Arena } {
+            pluto_gtk.GtkSys.ipc_unlink(pluto_gtk.cstr(app.agent.sock_path))
+        }
+        app.agent.sock_path = ""
+    }
+}
+
+pub fn handle_ipc_connection(mut app: App, client_fd: i32) needs { std.sys.Host, pluto_gtk.GtkSys } {
+    let .Some(line) = pluto_app.pipe.read_client_line(client_fd) else {
+        pluto_gtk.GtkSys.ipc_close(client_fd)
+        return
+    }
+    let trimmed = line.trim()
+    if trimmed == "{}" {
+        pluto_app.pipe.write_client_reply(client_fd, "{\"ok\":true}")
+        return
+    }
+    if !app.settings.allow_agents {
+        pluto_app.pipe.write_client_reply(client_fd, pluto_app.agent.tool_err("AI agents are not allowed to use Pluto."))
+        return
+    }
+    if app.agent.stopped {
+        pluto_app.pipe.write_client_reply(client_fd, pluto_app.agent.tool_err("AI agents were stopped by the user."))
+        return
+    }
+    let c = std.json.Cursor.new(std.bytes.of_str(trimmed))
+    if (c.opt_str("cancel") ?? .None) is .Some(cid) {
+        cancel_agent_call(mut app, cid)
+        pluto_app.pipe.write_client_reply(client_fd, "{\"ok\":true}")
+        return
+    }
+    if (c.opt_field("relay") ?? .None) is .Some(_) {
+        if !app.settings.agents_ask_in_app {
+            pluto_app.pipe.write_client_reply(client_fd, "{\"off\":true}")
+            return
+        }
+        pluto_app.pipe.write_client_reply(client_fd, "{}")
+        return
+    }
+    let call_id = (c.opt_str("id") ?? .None) ?? ""
+    let session = (c.opt_str("session") ?? .None) ?? "default"
+    let client = (c.opt_str("client") ?? .None) ?? "An AI agent"
+    let tool = (c.opt_str("tool") ?? .None) ?? ""
+    let args_raw = if (c.opt_field("args") ?? .None) is .Some(af) {
+        cursor_raw_str(af, "{}")
+    } else {
+        "{}"
+    }
+    pluto_app.agent.append_audit_log(app.data_dir, "[${client}] ${tool}")
+    dispatch_agent_tool(mut app, client_fd, call_id, session, client, tool, args_raw)
+}
+
+fn cancel_agent_call(mut app: App, call_id: str) needs { pluto_gtk.GtkSys } {
+    let next: Vec<pluto_app.agent.PendingIpcCall> = []
+    for i in 0..app.agent.pending.len() {
+        let p = app.agent.pending[i]
+        if p.call_id == call_id {
+            pluto_gtk.GtkSys.ipc_close(p.fd)
+        } else {
+            next.push(pluto_app.agent.PendingIpcCall {
+                fd: p.fd, call_id: p.call_id.clone(), session: p.session.clone(), client: p.client.clone(),
+                tool: p.tool.clone(), args_raw: p.args_raw.clone(), tab_id: p.tab_id, js_req_id: p.js_req_id,
+                waiting_kind: p.waiting_kind.clone(), ask_id: p.ask_id, ask_host: p.ask_host.clone(),
+                ask_level: p.ask_level, ask_text: p.ask_text.clone(), ask_note: p.ask_note.clone(),
+                ask_always: p.ask_always, ask_kind: p.ask_kind.clone(),
+            })
+        }
+    }
+    app.agent.pending = next
+    refresh_agent_card(mut app)
+}
+
+fn pick_agent_tab(app: App, session: str, args_raw: str) -> Option<u32> {
+    let ac = std.json.Cursor.new(std.bytes.of_str(args_raw))
+    if (ac.opt_u64("tab") ?? .None) is .Some(tid) {
+        let id = tid.to_u32()
+        if find_tab_idx(app, id) is .Some(idx) {
+            let t = app.tabs[idx]
+            let host = pluto_core.guard.site_host(t.url) ?? ""
+            if t.own_by_agent || (!t.shared_host.is_empty() && t.shared_host == host) {
+                return .Some(id)
+            }
+        }
+        return .None
+    }
+    if app.agent.last_tab_by_session.lookup(session) is .Some(id) {
+        if find_tab_idx(app, id).is_some() {
+            return .Some(id)
+        }
+    }
+    for i in 0..app.tabs.len() {
+        if app.tabs[i].own_by_agent {
+            return .Some(app.tabs[i].id)
+        }
+    }
+    .None
+}
+
+fn dispatch_agent_tool(
+    mut app: App,
+    fd: i32,
+    call_id: str,
+    session: str,
+    client: str,
+    tool: str,
+    args_raw: str,
+) needs { std.sys.Host, pluto_gtk.GtkSys } {
+    let ac = std.json.Cursor.new(std.bytes.of_str(args_raw))
+    if tool == "tabs" {
+        let lines: Vec<str> = []
+        for i in 0..app.tabs.len() {
+            let t = app.tabs[i]
+            let host = pluto_core.guard.site_host(t.url) ?? ""
+            if t.own_by_agent || (!t.shared_host.is_empty() && t.shared_host == host) {
+                let kind = if t.own_by_agent { "agent" } else { "shared" }
+                lines.push("tab ${t.id} (${kind}): ${t.title} — ${t.url}")
+            }
+        }
+        let body = if lines.is_empty() { "No agent tabs open. Use `open` to open a page." } else { std.text.join(lines, "\n") }
+        pluto_app.pipe.write_client_reply(fd, pluto_app.agent.tool_ok_text(body))
+        return
+    }
+    if tool == "open" {
+        let url_in = ((ac.opt_str("url") ?? .None) ?? "").trim()
+        let low_in = std.text.ascii_lower_str(url_in)
+        if !(low_in.starts_with("http://") || low_in.starts_with("https://")) {
+            pluto_app.pipe.write_client_reply(fd, pluto_app.agent.tool_err("Only http and https URLs are allowed."))
+            return
+        }
+        if pluto_core.guard.is_phishing(url_in) {
+            pluto_app.pipe.write_client_reply(fd, pluto_app.agent.tool_err("Pluto did not open that URL: it is a known phishing site."))
+            return
+        }
+        let tid = open_tab(mut app, url_in, false, true)
+        if find_tab_idx(app, tid) is .Some(tidx) {
+            pluto_gtk.GtkSys.pages_set_working(app.pages, app.tabs[tidx].view, true)
+        }
+        app.agent.last_tab_by_session.insert(session.clone(), tid)
+        app.agent.active_card_who = client.clone()
+        app.agent.active_card_text = "Opening ${url_in}"
+        app.agent.active_card_kind = "doing"
+        app.agent.active_card_tab = tid
+        let host = pluto_core.guard.site_host(url_in) ?? ""
+        app.agent.pending.push(pluto_app.agent.PendingIpcCall {
+            fd, call_id: call_id.clone(), session: session.clone(), client: client.clone(),
+            tool: "open", args_raw: args_raw.clone(), tab_id: tid, js_req_id: 0,
+            waiting_kind: "open_load", ask_id: 0, ask_host: host, ask_level: 0,
+            ask_text: "", ask_note: "", ask_always: false, ask_kind: "",
+        })
+        refresh_agent_card(mut app)
+        return
+    }
+    if tool == "close" {
+        let .Some(tid) = pick_agent_tab(app, session, args_raw) else {
+            pluto_app.pipe.write_client_reply(fd, pluto_app.agent.tool_err("No agent tab to close."))
+            return
+        }
+        if find_tab_idx(app, tid) is .Some(idx) && app.tabs[idx].own_by_agent {
+            close_tab(mut app, tid)
+            pluto_app.pipe.write_client_reply(fd, pluto_app.agent.tool_ok_text("Closed tab ${tid}."))
+        } else {
+            pluto_app.pipe.write_client_reply(fd, pluto_app.agent.tool_err("Agents can only close their own tabs."))
+        }
+        return
+    }
+    let .Some(tid) = pick_agent_tab(app, session, args_raw) else {
+        if (ac.opt_u64("tab") ?? .None) is .Some(req_t) {
+            pluto_app.pipe.write_client_reply(fd, pluto_app.agent.tool_err("There is no tab ${req_t} for you."))
+        } else {
+            pluto_app.pipe.write_client_reply(fd, pluto_app.agent.tool_err("No agent tab open. Use `open` first."))
+        }
+        return
+    }
+    let .Some(tidx) = find_tab_idx(app, tid) else {
+        pluto_app.pipe.write_client_reply(fd, pluto_app.agent.tool_err("There is no tab ${tid} for you."))
+        return
+    }
+    let tab_url = app.tabs[tidx].url.clone()
+    let host = pluto_core.guard.site_host(tab_url) ?? "localhost"
+    let wv = app.tabs[tidx].view
+    app.agent.last_tab_by_session.insert(session.clone(), tid)
+    app.tabs[tidx].agent_last_used_ns = std.perf.now_ns()
+
+    // Permission check for act / debug tools
+    let needed_level = if tool == "evaluate" || tool == "console" || tool == "network" || tool == "emulate" {
+        pluto_app.agent.LEVEL_DEBUG
+    } else if tool == "click" || tool == "type" || tool == "select" || tool == "press" || tool == "hover" || tool == "scroll" || tool == "upload" {
+        pluto_app.agent.LEVEL_ACT
+    } else {
+        pluto_app.agent.LEVEL_READ
+    }
+    let have_level = pluto_app.agent.site_level(app.agent, host)
+    if needed_level > have_level {
+        let deny_key = "${session}|${host}|${needed_level}"
+        if app.agent.denied_sessions.contains(deny_key) {
+            pluto_app.pipe.write_client_reply(fd, pluto_app.agent.tool_err("The user did not allow you to act on ${host}."))
+            return
+        }
+        app.agent.next_ask_id += 1
+        let aid = app.agent.next_ask_id
+        let ask_text = if needed_level == pluto_app.agent.LEVEL_DEBUG {
+            "Let ${client} run code and read traffic on ${host}?"
+        } else {
+            "Let ${client} click and type on ${host}?"
+        }
+        app.agent.pending.push(pluto_app.agent.PendingIpcCall {
+            fd, call_id: call_id.clone(), session: session.clone(), client: client.clone(), tool: tool.clone(), args_raw: args_raw.clone(), tab_id: tid, js_req_id: 0,
+            waiting_kind: "ask", ask_id: aid, ask_host: host.clone(), ask_level: needed_level,
+            ask_text: ask_text.clone(), ask_note: tab_url, ask_always: true, ask_kind: "perm",
+        })
+        app.agent.active_card_ask_id = aid
+        app.agent.active_card_kind = "perm"
+        app.agent.active_card_who = client.clone()
+        app.agent.active_card_text = ask_text
+        app.agent.active_card_note = ""
+        app.agent.active_card_always = true
+        app.agent.active_card_tab = tid
+        app.agent.asked_at_ns = std.perf.now_ns()
+        refresh_agent_card(mut app)
+        return
+    }
+
+    execute_allowed_agent_tool(mut app, fd, call_id, session, client, tool, args_raw, tid, tidx, wv, host)
+}
+
+fn execute_allowed_agent_tool(
+    mut app: App,
+    fd: i32,
+    call_id: str,
+    session: str,
+    client: str,
+    tool: str,
+    args_raw: str,
+    tid: u32,
+    tidx: u64,
+    wv: std.ffi.MutPtr<u8>,
+    host: str,
+) needs { pluto_gtk.GtkSys } {
+    let ac = std.json.Cursor.new(std.bytes.of_str(args_raw))
+    if tool == "history" {
+        let act = (ac.opt_str("action") ?? .None) ?? ""
+        if act == "back" { pluto_gtk.GtkSys.wk_go_back(wv) }
+        else if act == "forward" { pluto_gtk.GtkSys.wk_go_forward(wv) }
+        else { pluto_gtk.GtkSys.wk_reload(wv) }
+        pluto_app.pipe.write_client_reply(fd, pluto_app.agent.tool_ok_text("OK"))
+        return
+    }
+    if tool == "console" {
+        let lines: Vec<str> = []
+        for i in 0..app.agent.console_log.len() {
+            if app.agent.console_log[i].site == host {
+                lines.push(app.agent.console_log[i].text.clone())
+            }
+        }
+        let body = if lines.is_empty() { "No messages." } else { pluto_app.agent.fenced(host, std.text.join(lines, "\n")) }
+        pluto_app.pipe.write_client_reply(fd, pluto_app.agent.tool_ok_text(body))
+        return
+    }
+    if tool == "emulate" {
+        let w = (ac.opt_u64("width") ?? .None) ?? 0
+        let h = (ac.opt_u64("height") ?? .None) ?? 0
+        pluto_gtk.GtkSys.pages_set_size(app.pages, wv, w.to_i32(), h.to_i32())
+        pluto_app.pipe.write_client_reply(fd, pluto_app.agent.tool_ok_text("Viewport updated."))
+        return
+    }
+    if tool == "screenshot" {
+        if app.tabs[tidx].sealed {
+            pluto_app.pipe.write_client_reply(fd, pluto_app.agent.tool_err("Screenshots are off until the next page loads: a saved password was filled in."))
+            return
+        }
+        pluto_gtk.GtkSys.pages_set_working(app.pages, wv, true)
+        app.agent.next_js_req += 1
+        let rid = app.agent.next_js_req
+        let full = (ac.opt_bool("full_page") ?? .None) ?? false
+        app.agent.pending.push(pluto_app.agent.PendingIpcCall {
+            fd, call_id: call_id.clone(), session: session.clone(), client: client.clone(), tool: tool.clone(), args_raw: args_raw.clone(), tab_id: tid, js_req_id: rid,
+            waiting_kind: "snapshot", ask_id: 0, ask_host: host.clone(), ask_level: 0,
+            ask_text: "", ask_note: "", ask_always: false, ask_kind: "",
+        })
+        pluto_gtk.GtkSys.wk_snapshot(wv, tid, rid, full)
+        return
+    }
+    if tool == "evaluate" {
+        if app.tabs[tidx].sealed {
+            pluto_app.pipe.write_client_reply(fd, pluto_app.agent.tool_err("Debug tools are off until the next page loads."))
+            return
+        }
+        let code = (ac.opt_str("script") ?? .None) ?? ""
+        app.agent.next_js_req += 1
+        let rid = app.agent.next_js_req
+        app.agent.pending.push(pluto_app.agent.PendingIpcCall {
+            fd, call_id: call_id.clone(), session: session.clone(), client: client.clone(), tool: tool.clone(), args_raw: args_raw.clone(), tab_id: tid, js_req_id: rid,
+            waiting_kind: "js", ask_id: 0, ask_host: host.clone(), ask_level: 0,
+            ask_text: "", ask_note: "", ask_always: false, ask_kind: "",
+        })
+        provide { std.mem.Arena } {
+            pluto_gtk.GtkSys.wk_eval_js(wv, tid, rid, pluto_gtk.cstr(code), c"")
+        }
+        return
+    }
+    if tool == "wait" {
+        let want_txt = (ac.opt_str("text") ?? .None) ?? ""
+        let secs = (ac.opt_u64("timeout_seconds") ?? .None) ?? 15
+        let ticks: u32 = if secs == 0 { 1 } else { (secs * 5).to_u32() }
+        pluto_gtk.GtkSys.pages_set_working(app.pages, wv, true)
+        app.agent.next_js_req += 1
+        let rid = app.agent.next_js_req
+        app.agent.pending.push(pluto_app.agent.PendingIpcCall {
+            fd, call_id: call_id.clone(), session: session.clone(), client: client.clone(),
+            tool: "wait", args_raw: args_raw.clone(), tab_id: tid, js_req_id: rid,
+            waiting_kind: "wait_js", ask_id: ticks, ask_host: host.clone(), ask_level: 0,
+            ask_text: want_txt.clone(), ask_note: "", ask_always: false, ask_kind: "",
+        })
+        app.agent.active_card_who = client.clone()
+        app.agent.active_card_text = "Watching for ${want_txt}"
+        app.agent.active_card_kind = "doing"
+        app.agent.active_card_tab = tid
+        refresh_agent_card(mut app)
+        let js = "${app.agent_script}\n(() => (pluto.everything() || '').includes(${std.json.encode(want_txt)}) ? 'FOUND' : 'WAIT')()"
+        provide { std.mem.Arena } {
+            pluto_gtk.GtkSys.wk_eval_js(wv, tid, rid, pluto_gtk.cstr(js), c"PlutoAgents")
+        }
+        return
+    }
+    // Isolated-world page tools: snapshot, read_text, click, type, select, press, hover, scroll, wait
+    pluto_gtk.GtkSys.pages_set_working(app.pages, wv, true)
+    app.agent.next_js_req += 1
+    let rid = app.agent.next_js_req
+    let gen = app.tabs[tidx].doc_count
+    let fmt_outline_fn = """
+    function __fmtOutline(gen) {
+      const o = pluto.outline();
+      const lines = [];
+      const walk = (nodes, depth) => {
+        const byId = new Map();
+        for (const n of nodes) byId.set(n.nodeId, n);
+        const emit = (n, d) => {
+          if (!n || n.ignored) {
+            for (const c of (n?.childIds ?? [])) emit(byId.get(c), d);
+            return;
+          }
+          const role = n.role?.value ?? '';
+          const name = n.name?.value ?? '';
+          const pad = '  '.repeat(d);
+          const props = n.properties ?? [];
+          const lvl = props.find(p => p.name === 'level')?.value?.value;
+          const val = props.find(p => p.name === 'value')?.value?.value;
+          const ref = n.backendDOMNodeId ? ' [e' + gen + '-' + n.backendDOMNodeId + ']' : '';
+          if (role === 'StaticText' && name) {
+            lines.push(pad + 'text: ' + name);
+          } else if (role && role !== 'RootWebArea' && role !== 'generic') {
+            let line = pad + role;
+            if (name) line += ' ' + JSON.stringify(name);
+            if (lvl) line += ' ' + lvl;
+            if (val !== undefined && val !== '') line += ' = ' + JSON.stringify(String(val));
+            line += ref;
+            lines.push(line);
+          }
+          for (const c of (n.childIds ?? [])) emit(byId.get(c), role === 'RootWebArea' || role === 'generic' ? d : d + 1);
+          if (n.backendDOMNodeId && o.frames && o.frames[n.backendDOMNodeId]) {
+            walk(o.frames[n.backendDOMNodeId], d + 1);
+          }
+        };
+        if (nodes.length) emit(nodes[0], depth);
+      };
+      walk(o.nodes, 0);
+      return lines.join('\\n');
+    }
+    """
+    let call_js = if tool == "snapshot" || tool == "open" {
+        "${app.agent_script}\n(() => {\n${fmt_outline_fn}\nreturn __fmtOutline(${gen});\n})()"
+    } else if tool == "read_text" {
+        "${app.agent_script}\n(() => String(pluto.text() ?? ''))()"
+    } else if tool == "click" {
+        let ref_s = (ac.opt_str("ref") ?? .None) ?? ""
+        let node_id = parse_ref_node(ref_s)
+        "${app.agent_script}\n(() => {\n${fmt_outline_fn}\nconst before = new Set(__fmtOutline(${gen}).split('\\n'));\nconst at = pluto.place(${node_id});\nif (!at) throw new Error('Not visible');\npluto.press(at[0], at[1], 'left', false);\nconst after = __fmtOutline(${gen}).split('\\n');\nconst added = after.filter(l => !before.has(l)).map(l => '+ ' + l.trim());\nreturn added.length ? added.join('\\n') : 'Clicked';\n})()"
+    } else if tool == "scroll" {
+        let dy = (ac.opt_i64("y") ?? .None) ?? 400
+        "(() => { window.scrollBy(0, ${dy}); return 'Scrolled'; })()"
+    } else {
+        "${app.agent_script}\n(() => 'OK: ${tool}')()"
+    }
+    app.agent.pending.push(pluto_app.agent.PendingIpcCall {
+        fd, call_id: call_id.clone(), session: session.clone(), client: client.clone(), tool: tool.clone(), args_raw: args_raw.clone(), tab_id: tid, js_req_id: rid,
+        waiting_kind: "js", ask_id: 0, ask_host: host.clone(), ask_level: 0,
+        ask_text: "", ask_note: "", ask_always: false, ask_kind: "",
+    })
+    app.agent.active_card_who = client.clone()
+    app.agent.active_card_text = "Running ${tool}"
+    app.agent.active_card_kind = "doing"
+    app.agent.active_card_tab = tid
+    refresh_agent_card(mut app)
+    provide { std.mem.Arena } {
+        pluto_gtk.GtkSys.wk_eval_js(wv, tid, rid, pluto_gtk.cstr(call_js), c"PlutoAgents")
+    }
+}
+
+fn finish_pending_js(mut app: App, req_id: i64, ok: bool, payload: str) needs { pluto_gtk.GtkSys } {
+    let next: Vec<pluto_app.agent.PendingIpcCall> = []
+    for i in 0..app.agent.pending.len() {
+        let p = app.agent.pending[i]
+        if p.js_req_id == req_id && p.waiting_kind == "wait_js" {
+            let decoded = decode_json_str_if_quoted(payload)
+            if ok && decoded == "FOUND" {
+                pluto_app.pipe.write_client_reply(p.fd, pluto_app.agent.tool_ok_text("Found: ${p.ask_text}"))
+            } else if p.ask_id <= 1 {
+                pluto_app.pipe.write_client_reply(p.fd, pluto_app.agent.tool_err("That did not happen in time."))
+            } else {
+                let rem = p.ask_id - 1
+                next.push(pluto_app.agent.PendingIpcCall {
+                    fd: p.fd, call_id: p.call_id.clone(), session: p.session.clone(), client: p.client.clone(),
+                    tool: p.tool.clone(), args_raw: p.args_raw.clone(), tab_id: p.tab_id, js_req_id: p.js_req_id,
+                    waiting_kind: "wait_js", ask_id: rem, ask_host: p.ask_host.clone(), ask_level: p.ask_level,
+                    ask_text: p.ask_text.clone(), ask_note: p.ask_note.clone(), ask_always: p.ask_always, ask_kind: p.ask_kind.clone(),
+                })
+                let _ = pluto_gtk.GtkSys.timeout_once(200, pluto_app.chrome.TAG_AGENT_WAIT_POLL, p.js_req_id)
+            }
+        } else if p.js_req_id == req_id && (p.waiting_kind == "js" || p.waiting_kind == "snapshot") {
+            let reply = if !ok {
+                pluto_app.agent.tool_err(payload)
+            } else if p.waiting_kind == "snapshot" {
+                pluto_app.agent.tool_ok_image(payload, "Screenshot of ${p.ask_host}")
+            } else {
+                let decoded = decode_json_str_if_quoted(payload)
+                pluto_app.agent.tool_ok_text(pluto_app.agent.fenced(p.ask_host, decoded))
+            }
+            pluto_app.pipe.write_client_reply(p.fd, reply)
+        } else {
+            next.push(pluto_app.agent.PendingIpcCall {
+                fd: p.fd, call_id: p.call_id.clone(), session: p.session.clone(), client: p.client.clone(),
+                tool: p.tool.clone(), args_raw: p.args_raw.clone(), tab_id: p.tab_id, js_req_id: p.js_req_id,
+                waiting_kind: p.waiting_kind.clone(), ask_id: p.ask_id, ask_host: p.ask_host.clone(),
+                ask_level: p.ask_level, ask_text: p.ask_text.clone(), ask_note: p.ask_note.clone(),
+                ask_always: p.ask_always, ask_kind: p.ask_kind.clone(),
+            })
+        }
+    }
+    app.agent.pending = next
+    if app.agent.pending.is_empty() && app.agent.active_card_kind == "doing" {
+        app.agent.active_card_kind = ""
+    }
+    refresh_agent_card(mut app)
+}
+
+fn parse_ref_node(ref_s: str) -> u64 {
+    let dash = std.bytes.find_byte(std.bytes.of_str(ref_s), 0, ref_s.len(), '-')
+    if dash >= ref_s.len() { return 0 }
+    let tail = ref_s[(dash + 1)..ref_s.len()]
+    let n: u64 = 0
+    for i in 0..tail.len() {
+        let b = tail.byte(i)
+        if b >= '0' && b <= '9' {
+            n = n * 10 + (b - '0').to_u64()
+        } else {
+            break
+        }
+    }
+    n
+}
+
+fn decode_json_str_if_quoted(raw: str) -> str {
+    if raw.len() >= 2 && raw.byte(0) == '"' {
+        let c = std.json.Cursor.new(std.bytes.of_str(raw))
+        let s = c.as_str() catch { std.json.Bad { .. } => return raw.clone() }
+        return s
+    }
+    raw.clone()
+}
+
+fn resume_pending_open_loads(mut app: App, tab_id: u32) needs { pluto_gtk.GtkSys } {
+    let next: Vec<pluto_app.agent.PendingIpcCall> = []
+    let ready: Vec<pluto_app.agent.PendingIpcCall> = []
+    for i in 0..app.agent.pending.len() {
+        let p = app.agent.pending[i]
+        let copy = pluto_app.agent.PendingIpcCall {
+            fd: p.fd, call_id: p.call_id.clone(), session: p.session.clone(), client: p.client.clone(),
+            tool: p.tool.clone(), args_raw: p.args_raw.clone(), tab_id: p.tab_id, js_req_id: p.js_req_id,
+            waiting_kind: p.waiting_kind.clone(), ask_id: p.ask_id, ask_host: p.ask_host.clone(),
+            ask_level: p.ask_level, ask_text: p.ask_text.clone(), ask_note: p.ask_note.clone(),
+            ask_always: p.ask_always, ask_kind: p.ask_kind.clone(),
+        }
+        if p.waiting_kind == "open_load" && p.tab_id == tab_id {
+            ready.push(move copy)
+        } else {
+            next.push(move copy)
+        }
+    }
+    app.agent.pending = next
+    for i in 0..ready.len() {
+        let p = ready[i]
+        if find_tab_idx(app, tab_id) is .Some(tidx) {
+            let wv = app.tabs[tidx].view
+            let host = pluto_core.guard.site_host(app.tabs[tidx].url) ?? p.ask_host.clone()
+            execute_allowed_agent_tool(mut app, p.fd, p.call_id, p.session, p.client, "open", p.args_raw, tab_id, tidx, wv, host)
+        } else {
+            pluto_app.pipe.write_client_reply(p.fd, pluto_app.agent.tool_err("Tab was closed."))
+        }
+    }
+}
+
+fn cursor_raw_str(c: std.json.Cursor, fallback: str) -> str {
+    let r = c.raw() catch { std.json.Bad { .. } => return fallback.clone() }
+    std.text.from_utf8_lossy(r)
+}
+
+fn answer_agent_ask(mut app: App, decision: i32) needs { std.sys.Fs, pluto_gtk.GtkSys } {
+    // decision: 0 = No, 1 = Yes, 2 = Always
+    if app.agent.active_card_ask_id == 0 {
+        return
+    }
+    if (std.perf.now_ns() - app.agent.asked_at_ns) < READ_AFTER_NS {
+        return
+    }
+    let aid = app.agent.active_card_ask_id
+    app.agent.active_card_ask_id = 0
+    app.agent.active_card_kind = ""
+    let next: Vec<pluto_app.agent.PendingIpcCall> = []
+    let ready: Vec<pluto_app.agent.PendingIpcCall> = []
+    for i in 0..app.agent.pending.len() {
+        let p = app.agent.pending[i]
+        let copy = pluto_app.agent.PendingIpcCall {
+            fd: p.fd, call_id: p.call_id.clone(), session: p.session.clone(), client: p.client.clone(),
+            tool: p.tool.clone(), args_raw: p.args_raw.clone(), tab_id: p.tab_id, js_req_id: p.js_req_id,
+            waiting_kind: p.waiting_kind.clone(), ask_id: p.ask_id, ask_host: p.ask_host.clone(),
+            ask_level: p.ask_level, ask_text: p.ask_text.clone(), ask_note: p.ask_note.clone(),
+            ask_always: p.ask_always, ask_kind: p.ask_kind.clone(),
+        }
+        if p.ask_id == aid && p.waiting_kind == "ask" {
+            ready.push(move copy)
+        } else {
+            next.push(move copy)
+        }
+    }
+    app.agent.pending = next
+    for i in 0..ready.len() {
+        let p = ready[i]
+        if decision == 0 {
+            let _ = app.agent.denied_sessions.insert("${p.session}|${p.ask_host}|${p.ask_level}")
+            pluto_app.pipe.write_client_reply(p.fd, pluto_app.agent.tool_err("The user did not allow you to act on ${p.ask_host}."))
+        } else {
+            if decision == 2 && !p.ask_host.is_empty() {
+                pluto_app.agent.grant_site(mut app.agent, p.ask_host, p.ask_level)
+                pluto_app.agent.save_sites(app.agent, app.data_dir)
+            }
+            if find_tab_idx(app, p.tab_id) is .Some(tidx) {
+                let wv = app.tabs[tidx].view
+                execute_allowed_agent_tool(mut app, p.fd, p.call_id, p.session, p.client, p.tool, p.args_raw, p.tab_id, tidx, wv, p.ask_host)
+            } else {
+                pluto_app.pipe.write_client_reply(p.fd, pluto_app.agent.tool_err("Tab was closed."))
+            }
+        }
+    }
+    refresh_agent_card(mut app)
+    queue_draw(mut app)
+}
+
+fn refresh_agent_card(mut app: App) needs { pluto_gtk.GtkSys } {
+    let active = !app.agent.active_card_kind.is_empty()
+    if active {
+        pluto_gtk.GtkSys.add_class(app.ui.nub, c"busy")
+        pluto_gtk.GtkSys.add_class(app.ui.agent, c"busy")
+    } else {
+        pluto_gtk.GtkSys.remove_class(app.ui.nub, c"busy")
+        pluto_gtk.GtkSys.remove_class(app.ui.agent, c"busy")
+    }
+    if active {
+        let asks = app.agent.active_card_kind != "doing"
+        let line = if asks {
+            app.agent.active_card_text.clone()
+        } else if app.agent.paused {
+            "Paused. The page is yours."
+        } else {
+            "${app.agent.active_card_who}: ${app.agent.active_card_text}"
+        }
+        provide { std.mem.Arena } {
+            pluto_gtk.GtkSys.label_set_text(app.ui.agent_card_text, pluto_gtk.cstr(line))
+            pluto_gtk.GtkSys.label_set_text(app.ui.agent_card_small, pluto_gtk.cstr(app.agent.active_card_note))
+            pluto_gtk.GtkSys.button_set_label(app.ui.agent_card_no, pluto_gtk.cstr(if asks { "No" } else { "Stop" }))
+        }
+        pluto_gtk.GtkSys.set_visible(app.ui.agent_card_small, !app.agent.active_card_note.is_empty())
+        pluto_gtk.GtkSys.set_visible(app.ui.agent_card_yes, asks)
+        pluto_gtk.GtkSys.set_visible(app.ui.agent_card_always, asks && app.agent.active_card_always)
+        let here = app.agent.active_card_tab == app.active_tab_id
+        pluto_gtk.GtkSys.set_visible(app.ui.agent_card_show, !here)
+        pluto_gtk.GtkSys.set_visible(app.ui.agent_card_pause, !asks)
+        if !asks && !app.agent.paused {
+            pluto_gtk.GtkSys.add_class(app.ui.agent_card_dot, c"working")
+        } else {
+            pluto_gtk.GtkSys.remove_class(app.ui.agent_card_dot, c"working")
+        }
+    }
+    draw_cards(app)
+}
+
+fn draw_cards(app: App) needs { pluto_gtk.GtkSys } {
+    let free = app.panel == pluto_app.chrome.PANEL_NONE && !app.editing && !app.page_fullscreen
+    let show_agent = free && !app.agent.active_card_kind.is_empty()
+    pluto_gtk.GtkSys.stage_set_open(app.stage, app.agent_card_layer, show_agent)
+    let want_upd = !app.upd_later && (app.upd_step == UPD_AVAILABLE || app.upd_step == UPD_DOWNLOADING || app.upd_step == UPD_INSTALLING || app.upd_step == UPD_READY || (app.upd_step == UPD_FAILED && app.upd_release.is_some()))
+    pluto_gtk.GtkSys.stage_set_open(app.stage, app.update_card_layer, free && !show_agent && want_upd)
+}
+
+// ── Updates & Default Browser ───────────────────────────────────────────
+
+fn is_updatable(app: App) -> bool needs { std.sys.Env } {
+    if std.sys.Env.var("PLUTO_UPDATE_SERVER") is .Some(s) && !s.is_empty() {
+        return true
+    }
+    app.self_exe == "/usr/bin/pluto"
+}
+
+fn update_sources() -> (str, str) needs { std.sys.Env } {
+    if std.sys.Env.var("PLUTO_UPDATE_SERVER") is .Some(s) && !s.is_empty() {
+        return ("${s}/latest", "${s}/")
+    }
+    (pluto_core.release.LATEST.clone(), pluto_core.release.DOWNLOADS.clone())
+}
+
+fn check_default_browser(app: App) needs { pluto_gtk.GtkSys } {
+    let st = pluto_gtk.GtkSys.default_browser_state()
+    pluto_gtk.GtkSys.set_visible(app.ui.default_btn, st == 1)
+}
+
+fn draw_update(app: App) needs { pluto_gtk.GtkSys } {
+    let text = match app.upd_step {
+        0 => "Pluto ${pluto_core.release.VERSION} · Check for updates"
+        1 => "Checking for updates…"
+        2 => "Pluto ${pluto_core.release.VERSION} is up to date"
+        3 => if app.upd_release is .Some(r) { "Update to Pluto ${r.version}" } else { "Update available" }
+        4 => if app.upd_release is .Some(r) { "Downloading Pluto ${r.version} · ${app.upd_percent}%" } else { "Downloading…" }
+        5 => if app.upd_release is .Some(r) { "Installing Pluto ${r.version}…" } else { "Installing…" }
+        6 => "Restart to finish updating"
+        _ => if app.upd_release is .Some(r) { "Try again to update to ${r.version}" } else { "Check for updates again" }
+    }
+    let clickable = app.upd_step != UPD_CHECKING && app.upd_step != UPD_DOWNLOADING && app.upd_step != UPD_INSTALLING
+    provide { std.mem.Arena } {
+        pluto_gtk.GtkSys.button_set_label(app.ui.update_btn, pluto_gtk.cstr(text))
+        pluto_gtk.GtkSys.label_set_text(app.ui.update_note, pluto_gtk.cstr(app.upd_error))
+    }
+    pluto_gtk.GtkSys.set_sensitive(app.ui.update_btn, clickable)
+    pluto_gtk.GtkSys.set_visible(app.ui.update_note, app.upd_step == UPD_FAILED && !app.upd_error.is_empty())
+    let wanted = app.upd_step == UPD_AVAILABLE || app.upd_step == UPD_READY
+    if wanted {
+        pluto_gtk.GtkSys.add_class(app.ui.update_btn, c"wanted")
+        pluto_gtk.GtkSys.add_class(app.ui.tabs, c"wanted")
+    } else {
+        pluto_gtk.GtkSys.remove_class(app.ui.update_btn, c"wanted")
+        pluto_gtk.GtkSys.remove_class(app.ui.tabs, c"wanted")
+    }
+    let card_line = match app.upd_step {
+        3 => if app.upd_release is .Some(r) { "Pluto ${r.version} is available" } else { "" }
+        4 | 5 => text.clone()
+        6 => if app.upd_release is .Some(r) { "Pluto ${r.version} is ready" } else { "" }
+        7 => if app.upd_release.is_some() { app.upd_error.clone() } else { "" }
+        _ => ""
+    }
+    let card_btn = match app.upd_step {
+        3 => "Update"
+        6 => "Restart"
+        7 => if app.upd_release.is_some() { "Try again" } else { "" }
+        _ => ""
+    }
+    provide { std.mem.Arena } {
+        pluto_gtk.GtkSys.label_set_text(app.ui.update_card_text, pluto_gtk.cstr(card_line))
+        pluto_gtk.GtkSys.button_set_label(app.ui.update_card_go, pluto_gtk.cstr(card_btn))
+    }
+    pluto_gtk.GtkSys.set_visible(app.ui.update_card_go, !card_btn.is_empty())
+    draw_cards(app)
+}
+
+fn start_update_check(mut app: App) needs { std.sys.Env, pluto_gtk.GtkSys } {
+    if app.upd_step == UPD_CHECKING || app.upd_step == UPD_DOWNLOADING || app.upd_step == UPD_INSTALLING || app.upd_step == UPD_READY {
+        return
+    }
+    app.upd_later = false
+    app.upd_step = UPD_CHECKING
+    app.upd_error = ""
+    app.upd_http_req += 1
+    app.upd_http_kind = 1
+    let src = update_sources()
+    draw_update(app)
+    provide { std.mem.Arena } {
+        pluto_gtk.GtkSys.http_get_async(app.upd_http_req, pluto_gtk.cstr(src.0), pluto_core.release.MAX_REPLY)
+    }
+}
+
+fn start_update_download(mut app: App) needs { pluto_gtk.GtkSys } {
+    let .Some(rel) = app.upd_release else { return }
+    app.upd_step = UPD_DOWNLOADING
+    app.upd_percent = 0
+    app.upd_error = ""
+    app.upd_http_req += 1
+    app.upd_http_kind = 2
+    draw_update(app)
+    provide { std.mem.Arena } {
+        pluto_gtk.GtkSys.http_get_async(app.upd_http_req, pluto_gtk.cstr(rel.url), pluto_core.release.MAX_PROGRAM)
+    }
+}
+
+pub fn handle_http_progress(mut app: App, req_id: u64, got: u64) needs { pluto_gtk.GtkSys } {
+    if req_id != app.upd_http_req || app.upd_http_kind != 2 {
+        return
+    }
+    let total = if app.upd_release is .Some(r) && r.size > 0 { r.size } else { 1 }
+    let pct = (got * 100) / total
+    let clamped = if pct > 100 { 100 } else { pct }
+    if clamped != app.upd_percent {
+        app.upd_percent = clamped
+        draw_update(app)
+    }
+}
+
+pub fn handle_http_done(mut app: App, req_id: u64, status: i32, data: [u8], err: str) needs { std.sys.Host, pluto_gtk.GtkSys } {
+    if req_id != app.upd_http_req {
+        return
+    }
+    if app.upd_http_kind == 1 {
+        if !err.is_empty() {
+            app.upd_step = UPD_FAILED
+            app.upd_error = "GitHub could not be reached. (${err})"
+            draw_update(app)
+            return
+        }
+        if status == 404 {
+            app.upd_step = UPD_LATEST
+            draw_update(app)
+            return
+        }
+        if status != 200 {
+            app.upd_step = UPD_FAILED
+            app.upd_error = "GitHub did not answer as expected. (HTTP ${status})"
+            draw_update(app)
+            return
+        }
+        let body = std.text.from_utf8_lossy(data)
+        let src = update_sources()
+        let parsed = try pluto_core.release.newer(body, pluto_core.release.VERSION, src.1, { n, v => pluto_core.release.matches_linux_deb(n, v) })
+        match parsed {
+            .Ok(.Some(rel)) => {
+                if !is_updatable(app) {
+                    app.upd_step = UPD_FAILED
+                    app.upd_error = "A newer Pluto is out. Download it by hand: ${pluto_core.release.BY_HAND}"
+                } else {
+                    app.upd_release = .Some(rel)
+                    app.upd_step = UPD_AVAILABLE
+                }
+            }
+            .Ok(.None) => app.upd_step = UPD_LATEST
+            .Err(pluto_core.release.ReleaseError.Msg { text }) => {
+                app.upd_step = UPD_FAILED
+                app.upd_error = text
+            }
+        }
+        draw_update(app)
+        return
+    }
+    if app.upd_http_kind == 2 {
+        let .Some(rel) = app.upd_release else { return }
+        if !err.is_empty() || status != 200 {
+            app.upd_step = UPD_FAILED
+            app.upd_error = if !err.is_empty() { err } else { "HTTP ${status}" }
+            draw_update(app)
+            return
+        }
+        let hex = pluto_gtk.compute_sha256_hex(data)
+        if hex != rel.sha256 {
+            app.upd_step = UPD_FAILED
+            app.upd_error = "The download was damaged, so nothing was changed. Try again."
+            draw_update(app)
+            return
+        }
+        let deb_dir = std.path.join(app.cache_dir, "update")
+        let _ = try std.sys.Fs.make_dir_all(deb_dir)
+        let deb_path = std.path.join(deb_dir, "pluto_${rel.version}.deb")
+        let wr = try std.sys.Fs.write(deb_path, data.to_vec())
+        if wr.is_err() {
+            app.upd_step = UPD_FAILED
+            app.upd_error = "The update could not be saved."
+            draw_update(app)
+            return
+        }
+        app.upd_deb_path = deb_path.clone()
+        app.upd_step = UPD_INSTALLING
+        draw_update(app)
+        provide { std.mem.Arena } {
+            pluto_gtk.GtkSys.pkexec_install_async(pluto_gtk.cstr(deb_path), pluto_app.chrome.TAG_UPDATE_INSTALL_DONE)
+        }
+    }
+}
+
+fn restart_now(mut app: App) needs { std.sys.Fs, pluto_gtk.GtkSys } {
+    let urls: Vec<str> = []
+    let active_pos: u64 = 0
+    for i in 0..app.tabs.len() {
+        let t = app.tabs[i]
+        if t.own_by_agent { continue }
+        if t.id == app.active_tab_id {
+            active_pos = urls.len()
+        }
+        urls.push(if t.url.is_empty() { START_URL.clone() } else { t.url.clone() })
+    }
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"urls\":")
+    out.push_str(std.json.encode(urls))
+    out.push_str(",\"active\":")
+    out.push_u64(active_pos)
+    out.push_str("}")
+    let path = std.path.join(app.data_dir, "reopen.json")
+    let _ = try std.sys.Fs.write_atomic(path, out.view_of())
+    app.want_restart = true
+    pluto_gtk.GtkSys.window_close(app.window)
+}
+
+// ── Action Dispatcher ───────────────────────────────────────────────────
+
+pub fn handle_action(mut app: App, tag: u64, a0: i64, a1: i64, text: str, ipc_cb: std.ffi.CFn<fn(u64, i32) -> ()>) needs { std.sys.Host, pluto_gtk.GtkSys } {
+    if tag == pluto_app.chrome.TAG_NEW_TAB {
+        let _ = open_tab(mut app, START_URL, true, false)
+        start_editing(mut app)
+    } else if tag == pluto_app.chrome.TAG_BACK {
+        if active_tab_idx(app) is .Some(i) { pluto_gtk.GtkSys.wk_go_back(app.tabs[i].view) }
+    } else if tag == pluto_app.chrome.TAG_FORWARD {
+        if active_tab_idx(app) is .Some(i) { pluto_gtk.GtkSys.wk_go_forward(app.tabs[i].view) }
+    } else if tag == pluto_app.chrome.TAG_RELOAD {
+        if active_tab_idx(app) is .Some(i) {
+            let wv = app.tabs[i].view
+            if pluto_gtk.GtkSys.wk_is_loading(wv) { pluto_gtk.GtkSys.wk_stop_loading(wv) }
+            else { pluto_gtk.GtkSys.wk_reload(wv) }
+        }
+    } else if tag == pluto_app.chrome.TAG_MINIMIZE {
+        pluto_gtk.GtkSys.window_minimize(app.window)
+    } else if tag == pluto_app.chrome.TAG_MAXIMIZE {
+        toggle_maximize(app)
+    } else if tag == pluto_app.chrome.TAG_CLOSE_WIN {
+        pluto_gtk.GtkSys.window_close(app.window)
+    } else if tag == pluto_app.chrome.TAG_CLICK_PANEL {
+        app.hover_turn += 1
+        stop_editing(mut app)
+        let target = a0.to_i32()
+        set_panel(mut app, target)
+    } else if tag == pluto_app.chrome.TAG_GUARD_RELOAD {
+        pluto_gtk.GtkSys.set_visible(app.ui.guard_reload, false)
+        if active_tab_idx(app) is .Some(i) { pluto_gtk.GtkSys.wk_reload(app.tabs[i].view) }
+    } else if tag == pluto_app.chrome.TAG_CLEAR_RECENTS {
+        app.recents = []
+        pluto_core.store.save_recents(app.store, app.recents)
+        let typed = pluto_gtk.get_text_str(app.ui.url)
+        fill_suggestions(mut app, typed)
+    } else if tag == pluto_app.chrome.TAG_GUARD_SITE_SW {
+        let on = a0 != 0
+        if active_tab_idx(app) is .Some(i) {
+            if pluto_core.guard.site_host(app.tabs[i].url) is .Some(host) {
+                if on { let _ = app.settings.site_exceptions.remove(host) }
+                else { let _ = app.settings.site_exceptions.insert(move host) }
+            }
+        }
+        guard_changed(mut app)
+    } else if tag == pluto_app.chrome.TAG_GUARD_ALL_SW {
+        app.settings.magic_guard_enabled = a0 != 0
+        guard_changed(mut app)
+    } else if tag == pluto_app.chrome.TAG_SHOW_BAR_SW {
+        app.settings.always_show_bar = a0 != 0
+        pluto_core.store.save_settings(app.store, app.settings)
+        apply_bar(mut app)
+    } else if tag == pluto_app.chrome.TAG_SITE_CLICK {
+        start_editing(mut app)
+    } else if tag == pluto_app.chrome.TAG_URL_CHANGED {
+        if app.editing { fill_suggestions(mut app, text) }
+    } else if tag == pluto_app.chrome.TAG_URL_ACTIVATE {
+        if app.choice_idx >= 0 {
+            accept_choice(mut app, app.choice_idx)
+        } else {
+            let target = pluto_core.address.resolve(text, app.settings.search_url)
+            stop_editing(mut app)
+            if target is .Some(u) {
+                if active_tab_idx(app) is .Some(i) {
+                    let wv = app.tabs[i].view
+                    provide { std.mem.Arena } {
+                        pluto_gtk.GtkSys.wk_load_uri(wv, pluto_gtk.cstr(u))
+                    }
+                    pluto_gtk.GtkSys.grab_focus(wv)
+                }
+            }
+        }
+    } else if tag == pluto_app.chrome.TAG_URL_FOCUS_LEAVE {
+        if pluto_gtk.GtkSys.window_is_active(app.window) { stop_editing(mut app) }
+    } else if tag == pluto_app.chrome.TAG_FIND_CHANGED {
+        if active_tab_idx(app) is .Some(i) {
+            let wv = app.tabs[i].view
+            if text.is_empty() {
+                pluto_gtk.GtkSys.wk_find_finish(wv)
+                pluto_gtk.GtkSys.label_set_text(app.ui.find_count, c"")
+            } else {
+                provide { std.mem.Arena } {
+                    pluto_gtk.GtkSys.wk_find_search(wv, pluto_gtk.cstr(text))
+                }
+            }
+        }
+    } else if tag == pluto_app.chrome.TAG_FIND_NEXT {
+        if active_tab_idx(app) is .Some(i) { pluto_gtk.GtkSys.wk_find_next(app.tabs[i].view) }
+    } else if tag == pluto_app.chrome.TAG_FIND_PREV {
+        if active_tab_idx(app) is .Some(i) { pluto_gtk.GtkSys.wk_find_prev(app.tabs[i].view) }
+    } else if tag == pluto_app.chrome.TAG_FIND_CLOSE {
+        close_find(mut app)
+    } else if tag == pluto_app.chrome.TAG_WIN_MAXIMIZED {
+        let max = a0 != 0
+        provide { std.mem.Arena } {
+            pluto_gtk.GtkSys.icon_set(app.ui.maximize_icon, pluto_gtk.cstr(if max { pluto_app.icons.RESTORE } else { pluto_app.icons.MAXIMIZE }))
+            pluto_gtk.GtkSys.set_accessible_label(app.ui.maximize, pluto_gtk.cstr(if max { "Restore" } else { "Maximize" }))
+        }
+    } else if tag == pluto_app.chrome.TAG_WIN_DESTROY {
+        stop_agent_socket(mut app)
+    } else if tag == pluto_app.chrome.TAG_TAB_SELECT {
+        activate_tab(mut app, a0.to_u32())
+        set_panel(mut app, pluto_app.chrome.PANEL_NONE)
+    } else if tag == pluto_app.chrome.TAG_TAB_CLOSE {
+        close_tab(mut app, a0.to_u32())
+    } else if tag == pluto_app.chrome.TAG_SUGGEST_PICK {
+        accept_choice(mut app, a0.to_i32())
+    } else if tag == pluto_app.chrome.TAG_TIMER_HIDE {
+        if app.hide_turn.to_i64() == a0 && !pinned(app) { hide_now(mut app) }
+    } else if tag == pluto_app.chrome.TAG_TIMER_HOVER {
+        let turn = (a0 >> 8).to_u32()
+        let target = (a0 & 255).to_i32()
+        if app.hover_turn == turn && !app.editing && !is_keys_busy(app) {
+            if target > 0 { set_panel(mut app, target) }
+            else if app.panel != pluto_app.chrome.PANEL_SUGGEST { set_panel(mut app, pluto_app.chrome.PANEL_NONE) }
+        }
+    } else if tag == pluto_app.chrome.TAG_TIMER_TOAST {
+        if app.toast_turn.to_i64() == a0 {
+            pluto_gtk.GtkSys.stage_set_open(app.stage, app.toast_layer, false)
+        }
+    } else if tag == pluto_app.chrome.TAG_TIMER_DRAW {
+        app.draw_queued = false
+        draw_all(mut app)
+    } else if tag == pluto_app.chrome.TAG_PLACE_PANELS {
+        place_panels(app)
+    } else if tag == pluto_app.chrome.TAG_PHISHING_ANS {
+        if a0 == 1 {
+            let _ = app.trusted_hosts.insert(app.phishing_host.clone())
+            if find_tab_idx(app, a1.to_u32()) is .Some(i) {
+                let wv = app.tabs[i].view
+                let u = app.phishing_url.clone()
+                provide { std.mem.Arena } {
+                    pluto_gtk.GtkSys.wk_load_uri(wv, pluto_gtk.cstr(u))
+                }
+            }
+        }
+    } else if tag == pluto_app.chrome.TAG_CLOSE_TAB_DEFER {
+        close_tab(mut app, a0.to_u32())
+    } else if tag == pluto_app.chrome.TAG_TIMER_SLEEP {
+        check_sleeping_tabs(mut app)
+    } else if tag == pluto_app.chrome.TAG_TIMER_LOGINS_INIT {
+        reload_logins(mut app)
+    } else if tag == pluto_app.chrome.TAG_DL_OPEN_FOLDER {
+        set_panel(mut app, pluto_app.chrome.PANEL_NONE)
+        let dir = downloads_folder()
+        let _ = try std.sys.Fs.make_dir_all(dir)
+        provide { std.mem.Arena } {
+            pluto_gtk.GtkSys.open_path(app.window, pluto_gtk.cstr(dir))
+        }
+    } else if tag == pluto_app.chrome.TAG_DL_CLEAR {
+        let kept: Vec<DownloadItem> = []
+        for i in 0..app.downloads.len() {
+            let d = app.downloads[i]
+            if d.state == DL_RUNNING {
+                kept.push(DownloadItem {
+                    id: d.id, dl_ptr: d.dl_ptr, webview_raw: d.webview_raw, site: d.site.clone(),
+                    path: d.path.clone(), state: d.state, problem: d.problem.clone(),
+                    received: d.received, total: d.total,
+                })
+            } else {
+                pluto_gtk.GtkSys.wk_download_unref(d.dl_ptr)
+            }
+        }
+        app.downloads = kept
+        draw_downloads(mut app)
+    } else if tag == pluto_app.chrome.TAG_DL_OPEN_ITEM {
+        if find_dl_idx(app, a0.to_u32()) is .Some(i) {
+            let p = app.downloads[i].path.clone()
+            set_panel(mut app, pluto_app.chrome.PANEL_NONE)
+            provide { std.mem.Arena } { pluto_gtk.GtkSys.open_path(app.window, pluto_gtk.cstr(p)) }
+        }
+    } else if tag == pluto_app.chrome.TAG_DL_SHOW_ITEM {
+        if find_dl_idx(app, a0.to_u32()) is .Some(i) {
+            let p = app.downloads[i].path.clone()
+            set_panel(mut app, pluto_app.chrome.PANEL_NONE)
+            provide { std.mem.Arena } { pluto_gtk.GtkSys.show_in_folder(app.window, pluto_gtk.cstr(p)) }
+        }
+    } else if tag == pluto_app.chrome.TAG_DL_CANCEL_ITEM {
+        if find_dl_idx(app, a0.to_u32()) is .Some(i) {
+            pluto_gtk.GtkSys.wk_download_cancel(app.downloads[i].dl_ptr)
+        }
+    } else if tag == pluto_app.chrome.TAG_DL_REDRAW {
+        app.dl_redraw_queued = false
+        draw_downloads(mut app)
+    } else if tag == pluto_app.chrome.TAG_DL_HIDE_PANEL {
+        if app.hover_turn.to_i64() == a0 && app.panel == pluto_app.chrome.PANEL_DOWN {
+            set_panel(mut app, pluto_app.chrome.PANEL_NONE)
+        }
+    } else if tag == pluto_app.chrome.TAG_KEYS_SHOW_ADD {
+        app.keys_subview = 1
+        let def_site = match active_tab_idx(app) {
+            .Some(i) => pluto_core.vault.origin(app.tabs[i].url) ?? ""
+            .None => ""
+        }
+        provide { std.mem.Arena } {
+            pluto_gtk.GtkSys.text_set_text(app.ui.keys_add_site, pluto_gtk.cstr(def_site))
+            pluto_gtk.GtkSys.text_set_text(app.ui.keys_add_name, c"")
+            pluto_gtk.GtkSys.text_set_text(app.ui.keys_add_pass, c"")
+        }
+        draw_keys(mut app)
+    } else if tag == pluto_app.chrome.TAG_KEYS_SHOW_IMPORT {
+        app.keys_subview = 2
+        draw_keys(mut app)
+    } else if tag == pluto_app.chrome.TAG_KEYS_BACK {
+        app.keys_subview = 0
+        draw_keys(mut app)
+    } else if tag == pluto_app.chrome.TAG_KEYS_FIND_CHANGED {
+        draw_keys(mut app)
+    } else if tag == pluto_app.chrome.TAG_KEYS_GENERATE {
+        let pw = generate_password()
+        provide { std.mem.Arena } { pluto_gtk.GtkSys.text_set_text(app.ui.keys_add_pass, pluto_gtk.cstr(pw)) }
+    } else if tag == pluto_app.chrome.TAG_KEYS_ADD_SAVE {
+        let s = pluto_core.vault.site(pluto_gtk.get_text_str(app.ui.keys_add_site))
+        let u = pluto_gtk.get_text_str(app.ui.keys_add_name)
+        let p = pluto_gtk.get_text_str(app.ui.keys_add_pass)
+        if s.is_empty() || p.is_empty() {
+            show_toast(mut app, "Enter both a site and a password.")
+            return
+        }
+        match vault_read(app) {
+            .Ok(logins) => {
+                let mut_l = logins
+                pluto_core.vault.save(mut mut_l, s, u, p)
+                match vault_store(app, mut_l) {
+                    .Ok(()) => {
+                        app.keys_subview = 0
+                        reload_logins(mut app)
+                        draw_keys(mut app)
+                        show_toast(mut app, "Login saved.")
+                    }
+                    .Err(e) => show_toast(mut app, e.1)
+                }
+            }
+            .Err(e) => show_toast(mut app, e.1)
+        }
+    } else if tag == pluto_app.chrome.TAG_KEYS_CHOOSE_CSV {
+        pluto_gtk.GtkSys.file_dialog_open(app.window, c"Import passwords", c"*.csv", pluto_app.chrome.TAG_KEYS_CSV_CHOSEN)
+    } else if tag == pluto_app.chrome.TAG_KEYS_CSV_CHOSEN {
+        if a0 == 1 && !text.is_empty() {
+            let bytes = std.sys.Fs.read(text) catch {
+                std.sys.IoError { .. } => { show_toast(mut app, "Could not read CSV file."); return }
+            }
+            match try pluto_core.vault.parse_export(bytes) {
+                .Ok(parsed) => {
+                    match vault_read(app) {
+                        .Ok(logins) => {
+                            let mut_l = logins
+                            let imp = pluto_core.vault.import_rows(mut mut_l, parsed.0, parsed.1)
+                            match vault_store(app, mut_l) {
+                                .Ok(()) => {
+                                    app.keys_subview = 0
+                                    app.last_csv_path = text.clone()
+                                    reload_logins(mut app)
+                                    draw_keys(mut app)
+                                    show_toast(mut app, "Imported ${imp.added} logins (${imp.known} already saved).")
+                                    provide { std.mem.Arena } {
+                                        pluto_gtk.GtkSys.alert_ask(
+                                            app.window,
+                                            c"Delete the exported CSV file?",
+                                            pluto_gtk.cstr("Your passwords are now in Pluto. Delete ${text} so it is not left in plain text?"),
+                                            c"Keep",
+                                            c"Delete",
+                                            pluto_app.chrome.TAG_KEYS_DEL_CSV_ANS,
+                                            0,
+                                        )
+                                    }
+                                }
+                                .Err(e) => show_toast(mut app, e.1)
+                            }
+                        }
+                        .Err(e) => show_toast(mut app, e.1)
+                    }
+                }
+                .Err(pluto_core.vault.ExportError.Msg { text: msg }) => show_toast(mut app, msg)
+            }
+        }
+    } else if tag == pluto_app.chrome.TAG_KEYS_DEL_CSV_ANS {
+        if a0 == 1 && !app.last_csv_path.is_empty() {
+            let _ = try std.sys.Fs.remove(app.last_csv_path)
+            app.last_csv_path = ""
+        }
+    } else if tag == pluto_app.chrome.TAG_KEYS_OFFER_SAVE {
+        if active_tab_idx(app) is .Some(i) {
+            if app.tabs[i].attempt is .Some(att) {
+                let uname = pluto_gtk.get_text_str(app.ui.keys_offer_name)
+                let final_user = if uname.is_empty() { att.username.clone() } else { uname }
+                match vault_read(app) {
+                    .Ok(logins) => {
+                        let mut_l = logins
+                        pluto_core.vault.save(mut mut_l, att.site, final_user, att.password)
+                        let _ = vault_store(app, mut_l)
+                        app.tabs[i].attempt = .None
+                        reload_logins(mut app)
+                        draw_keys(mut app)
+                        set_panel(mut app, pluto_app.chrome.PANEL_NONE)
+                    }
+                    .Err(e) => show_toast(mut app, e.1)
+                }
+            }
+        }
+    } else if tag == pluto_app.chrome.TAG_KEYS_OFFER_LATER {
+        if active_tab_idx(app) is .Some(i) {
+            app.tabs[i].attempt = .None
+            draw_keys(mut app)
+            set_panel(mut app, pluto_app.chrome.PANEL_NONE)
+        }
+    } else if tag == pluto_app.chrome.TAG_KEYS_OFFER_NEVER {
+        if active_tab_idx(app) is .Some(i) {
+            if app.tabs[i].attempt is .Some(att) {
+                if vault_read(app) is .Ok(logins) {
+                    let mut_l = logins
+                    let _ = mut_l.never.insert(att.site.clone())
+                    let _ = vault_store(app, mut_l)
+                }
+            }
+            app.tabs[i].attempt = .None
+            draw_keys(mut app)
+            set_panel(mut app, pluto_app.chrome.PANEL_NONE)
+        }
+    } else if tag == pluto_app.chrome.TAG_KEYS_FILL {
+        fill_login_in_active_tab(mut app, a0.to_u32())
+        set_panel(mut app, pluto_app.chrome.PANEL_NONE)
+    } else if tag == pluto_app.chrome.TAG_KEYS_COPY {
+        request_secret_action(mut app, 1, a0.to_u32())
+    } else if tag == pluto_app.chrome.TAG_KEYS_REVEAL {
+        let lid = a0.to_u32()
+        if app.keys_revealed_id == lid {
+            app.keys_revealed_id = 0
+            app.keys_revealed_pw = ""
+            draw_keys(mut app)
+        } else {
+            request_secret_action(mut app, 2, lid)
+        }
+    } else if tag == pluto_app.chrome.TAG_KEYS_DELETE {
+        let del_id = a0.to_u32()
+        let who = "this login"
+        let site = ""
+        for i in 0..app.logins_infos.len() {
+            if app.logins_infos[i].id == del_id {
+                if !app.logins_infos[i].username.is_empty() { who = app.logins_infos[i].username.clone() }
+                site = app.logins_infos[i].site.clone()
+                break
+            }
+        }
+        provide { std.mem.Arena } {
+            pluto_gtk.GtkSys.alert_ask(
+                app.window,
+                c"Delete password",
+                pluto_gtk.cstr("Delete the password for ${who} on ${site}?\n\nThis cannot be undone."),
+                c"Cancel",
+                c"Delete",
+                pluto_app.chrome.TAG_KEYS_DELETE_ANS,
+                del_id.to_i64(),
+            )
+        }
+    } else if tag == pluto_app.chrome.TAG_KEYS_DELETE_ANS {
+        if a0 == 1 {
+            let del_id = a1.to_u32()
+            if vault_read(app) is .Ok(logins) {
+                let mut_l = logins
+                let kept: Vec<pluto_core.vault.Login> = []
+                for i in 0..mut_l.items.len() {
+                    let it = mut_l.items[i]
+                    if it.id != del_id {
+                        kept.push(pluto_core.vault.Login {
+                            id: it.id, site: it.site.clone(), username: it.username.clone(),
+                            password: it.password.clone(), note: it.note.clone(),
+                        })
+                    }
+                }
+                mut_l.items = kept
+                let _ = vault_store(app, mut_l)
+                reload_logins(mut app)
+                draw_keys(mut app)
+            }
+        }
+    } else if tag == pluto_app.chrome.TAG_KEYS_UNLOCK {
+        provide { std.mem.Arena } {
+            pluto_gtk.GtkSys.keyring_unlock_async(pluto_gtk.cstr(app.data_dir), pluto_app.chrome.TAG_KEYS_UNLOCK_DONE)
+        }
+    } else if tag == pluto_app.chrome.TAG_KEYS_UNLOCK_DONE {
+        if a0 == 1 {
+            reload_logins(mut app)
+            draw_keys(mut app)
+        }
+    } else if tag == pluto_app.chrome.TAG_KEYS_PKCHECK_DONE {
+        if a0 == 0 {
+            app.verified_at_ns = std.perf.now_ns()
+            let kind = (a1 >> 32).to_i32()
+            let lid = (a1 & 0xffffffff).to_u32()
+            run_secret_action(mut app, kind, lid)
+        }
+    } else if tag == pluto_app.chrome.TAG_KEYS_CLIP_CLEAR {
+        if app.clip_turn.to_i64() == a0 { pluto_gtk.GtkSys.clipboard_clear() }
+    } else if tag == pluto_app.chrome.TAG_AGENT_ENABLE_BTN {
+        app.settings.allow_agents = true
+        pluto_core.store.save_settings(app.store, app.settings)
+        start_agent_socket(mut app, ipc_cb)
+        queue_draw(mut app)
+        let _ = pluto_gtk.GtkSys.timeout_once(60, pluto_app.chrome.TAG_AGENT_OPEN_PANEL, 0)
+    } else if tag == pluto_app.chrome.TAG_AGENT_OPEN_PANEL {
+        if app.settings.allow_agents { set_panel(mut app, pluto_app.chrome.PANEL_AGENT) }
+    } else if tag == pluto_app.chrome.TAG_AGENT_ON_SW {
+        let on = a0 != 0
+        app.settings.allow_agents = on
+        pluto_core.store.save_settings(app.store, app.settings)
+        if on { start_agent_socket(mut app, ipc_cb) }
+        else {
+            stop_agent_socket(mut app)
+            set_panel(mut app, pluto_app.chrome.PANEL_NONE)
+        }
+        queue_draw(mut app)
+    } else if tag == pluto_app.chrome.TAG_AGENT_SHARE_SW {
+        let on = a0 != 0
+        if active_tab_idx(app) is .Some(i) {
+            app.tabs[i].shared_host = if on { pluto_core.guard.site_host(app.tabs[i].url) ?? "" } else { "" }
+        }
+        queue_draw(mut app)
+    } else if tag == pluto_app.chrome.TAG_AGENT_RESUME {
+        app.agent.stopped = false
+        queue_draw(mut app)
+    } else if tag == pluto_app.chrome.TAG_AGENT_COPY_CLAUDE {
+        let cmd = "claude mcp add pluto -- ${app.self_exe} --mcp"
+        provide { std.mem.Arena } {
+            pluto_gtk.GtkSys.clipboard_set(pluto_gtk.cstr(cmd))
+            pluto_gtk.GtkSys.button_set_label(app.ui.agent_copy_claude, c"Copied")
+        }
+        let _ = pluto_gtk.GtkSys.timeout_once(1500, pluto_app.chrome.TAG_AGENT_RESET_COPY, 0)
+    } else if tag == pluto_app.chrome.TAG_AGENT_COPY_CODEX {
+        let cmd = "codex mcp add pluto -- ${app.self_exe} --mcp"
+        provide { std.mem.Arena } {
+            pluto_gtk.GtkSys.clipboard_set(pluto_gtk.cstr(cmd))
+            pluto_gtk.GtkSys.button_set_label(app.ui.agent_copy_codex, c"Copied")
+        }
+        let _ = pluto_gtk.GtkSys.timeout_once(1500, pluto_app.chrome.TAG_AGENT_RESET_COPY, 1)
+    } else if tag == pluto_app.chrome.TAG_AGENT_RESET_COPY {
+        if a0 == 0 { pluto_gtk.GtkSys.button_set_label(app.ui.agent_copy_claude, c"Copy for Claude") }
+        else { pluto_gtk.GtkSys.button_set_label(app.ui.agent_copy_codex, c"Copy for Codex") }
+    } else if tag == pluto_app.chrome.TAG_AGENT_WAIT_POLL {
+        for i in 0..app.agent.pending.len() {
+            let p = app.agent.pending[i]
+            if p.js_req_id == a0 && p.waiting_kind == "wait_js" {
+                if find_tab_idx(app, p.tab_id) is .Some(tidx) {
+                    let wv = app.tabs[tidx].view
+                    let js = "${app.agent_script}\n(() => (pluto.everything() || '').includes(${std.json.encode(p.ask_text)}) ? 'FOUND' : 'WAIT')()"
+                    provide { std.mem.Arena } {
+                        pluto_gtk.GtkSys.wk_eval_js(wv, p.tab_id, p.js_req_id, pluto_gtk.cstr(js), c"PlutoAgents")
+                    }
+                }
+                break
+            }
+        }
+    } else if tag == pluto_app.chrome.TAG_AGENT_OPEN_FOLDER {
+        set_panel(mut app, pluto_app.chrome.PANEL_NONE)
+        let dir = std.path.join(app.data_dir, "Agents")
+        let _ = try std.sys.Fs.make_dir_all(dir)
+        provide { std.mem.Arena } { pluto_gtk.GtkSys.open_path(app.window, pluto_gtk.cstr(dir)) }
+    } else if tag == pluto_app.chrome.TAG_AGENT_FORGET_SITE {
+        pluto_app.agent.forget_site_at(mut app.agent, a0.to_u64())
+        pluto_app.agent.save_sites(app.agent, app.data_dir)
+        queue_draw(mut app)
+    } else if tag == pluto_app.chrome.TAG_AGENT_CARD_YES {
+        answer_agent_ask(mut app, 1)
+    } else if tag == pluto_app.chrome.TAG_AGENT_CARD_ALWAYS {
+        answer_agent_ask(mut app, 2)
+    } else if tag == pluto_app.chrome.TAG_AGENT_CARD_SHOW {
+        if app.agent.active_card_ask_id == 0 { app.agent.paused = true }
+        if app.agent.active_card_tab != 0 { activate_tab(mut app, app.agent.active_card_tab) }
+        refresh_agent_card(mut app)
+    } else if tag == pluto_app.chrome.TAG_AGENT_CARD_PAUSE {
+        app.agent.paused = !app.agent.paused
+        refresh_agent_card(mut app)
+    } else if tag == pluto_app.chrome.TAG_AGENT_CARD_NO {
+        if app.agent.active_card_ask_id != 0 {
+            answer_agent_ask(mut app, 0)
+        } else {
+            app.agent.stopped = true
+            app.agent.active_card_kind = ""
+            refresh_agent_card(mut app)
+            queue_draw(mut app)
+        }
+    } else if tag == pluto_app.chrome.TAG_UPDATE_CLICK {
+        if app.upd_step == UPD_AVAILABLE || (app.upd_step == UPD_FAILED && app.upd_release.is_some()) {
+            start_update_download(mut app)
+        } else if app.upd_step == UPD_READY {
+            let has_edited = false
+            for i in 0..app.tabs.len() {
+                if !app.tabs[i].own_by_agent && app.tabs[i].edited { has_edited = true }
+            }
+            if is_downloading(app) || has_edited {
+                pluto_gtk.GtkSys.alert_ask(
+                    app.window,
+                    c"Restart to update",
+                    c"Something you typed into a page, or a download that is still running, will be lost.\n\nRestart Pluto now?",
+                    c"Cancel",
+                    c"Restart",
+                    pluto_app.chrome.TAG_UPDATE_RESTART_ANS,
+                    0,
+                )
+            } else {
+                restart_now(mut app)
+            }
+        } else {
+            start_update_check(mut app)
+        }
+    } else if tag == pluto_app.chrome.TAG_UPDATE_LATER {
+        app.upd_later = true
+        draw_cards(app)
+    } else if tag == pluto_app.chrome.TAG_DEFAULT_BROWSER {
+        if pluto_gtk.GtkSys.set_default_browser() {
+            check_default_browser(app)
+            show_toast(mut app, "Pluto is now your default browser.")
+        } else {
+            pluto_gtk.GtkSys.alert_say(app.window, c"Pluto is not the default browser", c"Could not register Pluto as default browser.")
+        }
+    } else if tag == pluto_app.chrome.TAG_TIMER_UPDATE_FIRST {
+        if app.settings.check_for_updates { start_update_check(mut app) }
+        let _ = pluto_gtk.GtkSys.timeout_repeat(86400000, pluto_app.chrome.TAG_TIMER_UPDATE_DAILY, 0)
+    } else if tag == pluto_app.chrome.TAG_TIMER_UPDATE_DAILY {
+        if app.settings.check_for_updates { start_update_check(mut app) }
+    } else if tag == pluto_app.chrome.TAG_UPDATE_INSTALL_DONE {
+        if !app.upd_deb_path.is_empty() {
+            let _ = try std.sys.Fs.remove(app.upd_deb_path)
+            app.upd_deb_path = ""
+        }
+        if a0 == 0 {
+            app.upd_step = UPD_READY
+        } else if a0 == 126 {
+            app.upd_step = UPD_FAILED
+            app.upd_error = "The update was not installed, because you did not allow it."
+        } else {
+            app.upd_step = UPD_FAILED
+            app.upd_error = "The update could not be installed (error ${a0})."
+        }
+        draw_update(app)
+    } else if tag == pluto_app.chrome.TAG_UPDATE_RESTART_ANS {
+        if a0 == 1 { restart_now(mut app) }
+    }
+}
+
+// ── Sleeping Tabs ───────────────────────────────────────────────────────
+
+fn check_sleeping_tabs(mut app: App) needs { pluto_gtk.GtkSys } {
+    let .Some(after_ms) = pluto_core.sleep_policy.delay_ms(app.settings.discard_after_minutes) else { return }
+    let after_ns: u64 = after_ms * 1000000
+    let now = std.perf.now_ns()
+    let changed = false
+    for i in 0..app.tabs.len() {
+        let is_disc = app.tabs[i].discarded
+        let hidden = app.tabs[i].hidden_since_ns
+        let edited = app.tabs[i].edited
+        let rel = app.tabs[i].related
+        let is_http = app.tabs[i].url.starts_with("http")
+        if is_disc || hidden == 0 || edited || rel || !is_http {
+            continue
+        }
+        let since = hidden
+        if app.tabs[i].last_sound_ns > since { since = app.tabs[i].last_sound_ns }
+        if app.tabs[i].agent_last_used_ns > since { since = app.tabs[i].agent_last_used_ns }
+        if (now - since) < after_ns {
+            continue
+        }
+        let wv = app.tabs[i].view
+        let busy = app.tabs[i].loading || app.tabs[i].agent_in_use
+            || pluto_gtk.GtkSys.wk_is_playing_audio(wv)
+            || pluto_gtk.GtkSys.wk_is_capturing_media(wv)
+            || downloads_into_tab(app, wv)
+        if !busy {
+            app.tabs[i].discarded = true
+            pluto_gtk.GtkSys.wk_terminate_process(wv)
+            changed = true
+        }
+    }
+    if changed {
+        queue_draw(mut app)
+    }
+}
+
+// ── WebKit Event Dispatcher ─────────────────────────────────────────────
+
+pub fn handle_web_event(
+    mut app: App,
+    tab_id: u32,
+    kind: i32,
+    a0: i64,
+    a1: i64,
+    text: str,
+    obj: Option<std.ffi.MutPtr<u8>>,
+) -> i64 needs { std.sys.Host, pluto_gtk.GtkSys } {
+    // Download events (20..24)
+    if kind == 20 {
+        let .Some(dl_ptr) = obj else { return 0 }
+        let dl_id = app.next_dl_id
+        app.next_dl_id += 1
+        let wv_raw = match pluto_gtk.GtkSys.wk_download_webview(dl_ptr) {
+            .Some(w) => w.raw()
+            .None => 0
+        }
+        let site = pluto_core.guard.site_host(text) ?? ""
+        pluto_gtk.GtkSys.wk_download_wire(dl_ptr, dl_id)
+        let item = DownloadItem {
+            id: dl_id, dl_ptr, webview_raw: wv_raw, site, path: "",
+            state: DL_RUNNING, problem: "", received: 0, total: 0,
+        }
+        let next: Vec<DownloadItem> = [move item]
+        for i in 0..app.downloads.len() {
+            let d = app.downloads[i]
+            if next.len() < 100 {
+                next.push(DownloadItem {
+                    id: d.id, dl_ptr: d.dl_ptr, webview_raw: d.webview_raw, site: d.site.clone(),
+                    path: d.path.clone(), state: d.state, problem: d.problem.clone(),
+                    received: d.received, total: d.total,
+                })
+            }
+        }
+        app.downloads = next
+        draw_downloads(mut app)
+        if !busy_elsewhere(app) {
+            set_panel(mut app, pluto_app.chrome.PANEL_DOWN)
+            app.hover_turn += 1
+            let turn = app.hover_turn
+            let _ = pluto_gtk.GtkSys.timeout_once(DL_SHOW_MS, pluto_app.chrome.TAG_DL_HIDE_PANEL, turn.to_i64())
+        }
+        return 0
+    }
+    if kind == 21 {
+        let .Some(dl_ptr) = obj else { return 0 }
+        if find_dl_idx(app, a0.to_u32()) is .Some(i) {
+            let dir = downloads_folder()
+            let _ = try std.sys.Fs.make_dir_all(dir)
+            let taken: Vec<str> = []
+            for j in 0..app.downloads.len() {
+                if app.downloads[j].state == DL_RUNNING && !app.downloads[j].path.is_empty() {
+                    taken.push(app.downloads[j].path.clone())
+                }
+            }
+            let dest = pluto_core.download_path.free_path(dir, text, taken)
+            app.downloads[i].path = dest.clone()
+            provide { std.mem.Arena } {
+                pluto_gtk.GtkSys.wk_download_set_dest(dl_ptr, pluto_gtk.cstr(dest))
+            }
+            queue_downloads_redraw(mut app)
+        }
+        return 0
+    }
+    if kind == 22 {
+        if find_dl_idx(app, a0.to_u32()) is .Some(i) {
+            app.downloads[i].received = a1.to_u64()
+            app.downloads[i].total = pluto_gtk.GtkSys.wk_download_total(app.downloads[i].dl_ptr)
+            queue_downloads_redraw(mut app)
+        }
+        return 0
+    }
+    if kind == 23 {
+        if find_dl_idx(app, a0.to_u32()) is .Some(i) {
+            app.downloads[i].state = DL_FAILED
+            app.downloads[i].problem = if a1 != 0 { "Cancelled" } else { "The download failed (${text})" }
+            queue_downloads_redraw(mut app)
+        }
+        return 0
+    }
+    if kind == 24 {
+        if find_dl_idx(app, a0.to_u32()) is .Some(i) && app.downloads[i].state == DL_RUNNING {
+            app.downloads[i].state = DL_DONE
+            app.downloads[i].received = pluto_gtk.GtkSys.wk_download_received(app.downloads[i].dl_ptr)
+            if app.panel != pluto_app.chrome.PANEL_DOWN {
+                app.dl_finished_unseen = true
+            }
+            queue_downloads_redraw(mut app)
+            if !busy_elsewhere(app) {
+                reveal(mut app)
+                hide_soon(mut app, DL_SHOW_MS)
+            }
+        }
+        return 0
+    }
+    if kind == 25 || kind == 26 {
+        finish_pending_js(mut app, a0, a1 != 0, text)
+        return 0
+    }
+
+    let .Some(ti) = find_tab_idx(app, tab_id) else { return 0 }
+    if kind == 1 {
+        // user-message-received from libpluto_guard.so
+        if app.tabs[ti].discarded { return 0 }
+        if a0 == 1 {
+            app.tabs[ti].guard_status = if a1 != 0 { GUARD_READY } else { GUARD_DEGRADED }
+        } else if a0 == 2 {
+            if app.tabs[ti].blocked.insert(text.clone()) {
+                app.tabs[ti].blocked_tab += 1
+            }
+        }
+        queue_draw(mut app)
+        return 0
+    }
+    if kind == 2 {
+        // load-changed
+        if a0 == pluto_gtk.LOAD_COMMITTED {
+            app.tabs[ti].blocked = Set.new()
+            app.tabs[ti].edited = false
+            app.tabs[ti].prompted = false
+            app.tabs[ti].sealed = false
+            app.tabs[ti].doc_count += 1
+            refresh_tab(mut app, ti, true)
+            if app.active_tab_id == tab_id {
+                pluto_gtk.GtkSys.set_visible(app.ui.guard_reload, false)
+            }
+        } else if a0 == pluto_gtk.LOAD_FINISHED {
+            refresh_tab(mut app, ti, false)
+            if app.tabs[ti].guard_status == GUARD_LOADING {
+                app.tabs[ti].guard_status = GUARD_DEGRADED
+            }
+            record_visit(mut app, ti)
+            resume_pending_open_loads(mut app, tab_id)
+        }
+        queue_draw(mut app)
+        return 0
+    }
+    if kind == 3 {
+        // decide-policy (navigation)
+        let host = pluto_core.guard.site_host(text) ?? ""
+        if pluto_core.guard.is_phishing(text) && !app.trusted_hosts.contains(host) {
+            if app.tabs[ti].own_by_agent {
+                app.tabs[ti].loading = false
+                return 1
+            }
+            app.phishing_url = text.clone()
+            app.phishing_host = host.clone()
+            provide { std.mem.Arena } {
+                pluto_gtk.GtkSys.alert_ask(
+                    app.window,
+                    c"This site may be malicious",
+                    pluto_gtk.cstr("${host} is on the list of known phishing sites.\n\nVisit it anyway?"),
+                    c"Go back",
+                    c"Visit anyway",
+                    pluto_app.chrome.TAG_PHISHING_ANS,
+                    tab_id.to_i64(),
+                )
+            }
+            return 1
+        }
+        let nav_type = a1 & 255
+        let btn = (a1 >> 8) & 255
+        let mods = ((a1 >> 16) & 0xffffffff).to_u32()
+        let ctrl = (mods & pluto_gtk.MOD_CTRL) != 0
+        if a0 == pluto_gtk.POLICY_NAV && nav_type == 0 && (btn == 2 || ctrl) {
+            let own = app.tabs[ti].own_by_agent
+            let _ = open_tab(mut app, text, false, own)
+            return 1
+        }
+        return 0
+    }
+    if kind == 4 {
+        // create popup
+        if a0 == 0 {
+            return 0 // block unasked popup
+        }
+        let .Some(opener_wv) = obj else { return 0 }
+        let bg = a1 != 0
+        let own = app.tabs[ti].own_by_agent
+        let front = !bg && (!own || tab_id == app.active_tab_id)
+        let new_id = app.next_tab_id
+        app.next_tab_id += 1
+        let wset = if own { app.agent_web_settings } else { app.web_settings }
+        let popup_wv: std.ffi.MutPtr<u8> = provide { std.mem.Arena } {
+            pluto_gtk.GtkSys.wk_webview_new(app.context, app.session, wset, .Some(opener_wv), new_id, pluto_gtk.cstr(app.watch_script))
+        }
+        app.tabs[ti].related = true
+        add_tab_view(mut app, new_id, popup_wv, front, own)
+        if find_tab_idx(app, new_id) is .Some(ni) {
+            app.tabs[ni].related = true
+            app.tabs[ni].loading = true
+        }
+        return popup_wv.raw().to_i64()
+    }
+    if kind == 5 {
+        let _ = pluto_gtk.GtkSys.idle_once(pluto_app.chrome.TAG_CLOSE_TAB_DEFER, tab_id.to_i64())
+        return 0
+    }
+    if kind == 6 {
+        if !app.tabs[ti].discarded {
+            app.tabs[ti].guard_status = GUARD_LOADING
+            if !app.tabs[ti].crashed {
+                app.tabs[ti].crashed = true
+                pluto_gtk.GtkSys.wk_reload(app.tabs[ti].view)
+            } else {
+                show_toast(mut app, "This page keeps crashing. Reload to try again.")
+            }
+            queue_draw(mut app)
+        }
+        return 0
+    }
+    if kind == 7 {
+        app.page_fullscreen = true
+        stop_editing(mut app)
+        set_panel(mut app, pluto_app.chrome.PANEL_NONE)
+        hide_now(mut app)
+        apply_bar(mut app)
+        return 0
+    }
+    if kind == 8 {
+        app.page_fullscreen = false
+        hide_now(mut app)
+        apply_bar(mut app)
+        return 0
+    }
+    if kind == 10 {
+        app.tabs[ti].loading = a0 != 0
+        refresh_tab(mut app, ti, false)
+        queue_draw(mut app)
+        return 0
+    }
+    if kind == 11 {
+        if !app.tabs[ti].discarded {
+            app.tabs[ti].title = text.clone()
+            if !pluto_gtk.GtkSys.wk_is_loading(app.tabs[ti].view) {
+                record_visit(mut app, ti)
+            }
+            queue_draw(mut app)
+        }
+        return 0
+    }
+    if kind == 12 || kind == 13 || kind == 14 {
+        if !app.tabs[ti].discarded {
+            refresh_tab(mut app, ti, false)
+            queue_draw(mut app)
+        }
+        return 0
+    }
+    if kind == 15 {
+        app.tabs[ti].last_sound_ns = std.perf.now_ns()
+        return 0
+    }
+    if kind == 16 {
+        if a0 == 2 {
+            // Console log message from page
+            let host = pluto_core.guard.site_host(app.tabs[ti].url) ?? ""
+            app.agent.console_log.push(pluto_app.agent.ConsoleEntry { site: host, text: text.clone() })
+            return 0
+        }
+        // Page login watcher message
+        if text.len() > 16384 { return 0 }
+        let c = std.json.Cursor.new(std.bytes.of_str(text))
+        let t = (c.opt_str("t") ?? .None) ?? ""
+        if t == "edited" {
+            app.tabs[ti].edited = true
+        } else if t == "field" {
+            if app.active_tab_id == tab_id && app.keys_subview == 0 && !app.editing {
+                let has_match = false
+                for j in 0..app.logins_infos.len() {
+                    if pluto_core.vault.fits(app.psl, app.logins_infos[j].site, app.tabs[ti].url) {
+                        has_match = true
+                        break
+                    }
+                }
+                if has_match {
+                    set_panel(mut app, pluto_app.chrome.PANEL_KEYS)
+                    draw_keys(mut app)
+                }
+            }
+        } else if t == "login" {
+            let orig = pluto_core.vault.origin(app.tabs[ti].url) ?? ""
+            let user = (c.opt_str("username") ?? .None) ?? ""
+            let pass = (c.opt_str("password") ?? .None) ?? ""
+            if !orig.is_empty() && !pass.is_empty() {
+                app.tabs[ti].attempt = .Some(LoginAttempt {
+                    site: orig, username: user, password: pass, is_update: false, offered: false,
+                })
+            }
+        } else if t == "settled" {
+            let has_att = false
+            let att_site = ""
+            let att_user = ""
+            let att_pass = ""
+            if app.tabs[ti].attempt is .Some(att) && !att.offered {
+                has_att = true
+                att_site = att.site.clone()
+                att_user = att.username.clone()
+                att_pass = att.password.clone()
+            }
+            if has_att {
+                let already_same = false
+                let is_update = false
+                let never = false
+                if vault_read(app) is .Ok(logins) {
+                    never = logins.never.contains(att_site)
+                    for j in 0..logins.items.len() {
+                        let it = logins.items[j]
+                        if it.site == att_site && it.username == att_user {
+                            if it.password == att_pass { already_same = true }
+                            else { is_update = true }
+                        }
+                    }
+                }
+                if !never && !already_same {
+                    app.tabs[ti].attempt = .Some(LoginAttempt {
+                        site: att_site, username: att_user.clone(), password: att_pass,
+                        is_update, offered: true,
+                    })
+                    provide { std.mem.Arena } {
+                        pluto_gtk.GtkSys.text_set_text(app.ui.keys_offer_name, pluto_gtk.cstr(att_user))
+                    }
+                    if app.active_tab_id == tab_id {
+                        set_panel(mut app, pluto_app.chrome.PANEL_KEYS)
+                        draw_keys(mut app)
+                    }
+                }
+            }
+        }
+        return 0
+    }
+    if kind == 17 {
+        let lbl = if a0 < 0 { "No matches" } else if a0 == 1 { "1 match" } else { "${a0} matches" }
+        provide { std.mem.Arena } {
+            pluto_gtk.GtkSys.label_set_text(app.ui.find_count, pluto_gtk.cstr(lbl))
+        }
+        return 0
+    }
+    0
+}
+
+fn refresh_tab(mut app: App, idx: u64, arrived: bool) needs { pluto_gtk.GtkSys } {
+    if app.tabs[idx].discarded {
+        return
+    }
+    let wv = app.tabs[idx].view
+    app.tabs[idx].title = pluto_gtk.get_webview_title(wv)
+    app.tabs[idx].can_back = pluto_gtk.GtkSys.wk_can_go_back(wv)
+    app.tabs[idx].can_forward = pluto_gtk.GtkSys.wk_can_go_forward(wv)
+    app.tabs[idx].progress = pluto_gtk.GtkSys.wk_get_progress(wv)
+    if arrived || !pluto_gtk.GtkSys.wk_is_loading(wv) {
+        app.tabs[idx].url = pluto_gtk.get_webview_uri(wv)
+    }
+}
+
+fn record_visit(mut app: App, idx: u64) needs { std.sys.Fs } {
+    let url = app.tabs[idx].url.clone()
+    let title = app.tabs[idx].title.clone()
+    if !url.starts_with("http") || app.tabs[idx].own_by_agent || app.tabs[idx].discarded {
+        return
+    }
+    app.tabs[idx].crashed = false
+    pluto_core.store.remember(mut app.recents, url, title)
+    pluto_core.store.save_recents(app.store, app.recents)
+}
+
+// ── Main UI Drawing ─────────────────────────────────────────────────────
+
+fn queue_draw(mut app: App) needs { pluto_gtk.GtkSys } {
+    if !app.draw_queued {
+        app.draw_queued = true
+        let _ = pluto_gtk.GtkSys.timeout_once(16, pluto_app.chrome.TAG_TIMER_DRAW, 0)
+    }
+}
+
+pub fn draw_all(mut app: App) needs { pluto_gtk.GtkSys } {
+    let .Some(ti) = active_tab_idx(app) else { return }
+    pluto_gtk.GtkSys.set_drawing(true)
+    defer pluto_gtk.GtkSys.set_drawing(false)
+
+    let tab = app.tabs[ti]
+    let url = tab_shown_url(tab)
+    let title = tab.title.clone()
+    let loading = pluto_gtk.GtkSys.wk_is_loading(tab.view)
+    let win_title = if url.is_empty() || title.is_empty() { "Pluto" } else { "${title} - Pluto" }
+    provide { std.mem.Arena } {
+        pluto_gtk.GtkSys.window_set_title(app.window, pluto_gtk.cstr(win_title))
+        pluto_gtk.GtkSys.label_set_text(app.ui.tab_count, pluto_gtk.cstr("${app.tabs.len()}"))
+        pluto_gtk.GtkSys.icon_set(app.ui.reload_icon, pluto_gtk.cstr(if loading { pluto_app.icons.CLOSE } else { pluto_app.icons.RELOAD }))
+        pluto_gtk.GtkSys.set_accessible_label(app.ui.reload, pluto_gtk.cstr(if loading { "Stop" } else { "Reload" }))
+    }
+
+    let can_back = pluto_gtk.GtkSys.wk_can_go_back(tab.view)
+    let can_fwd = pluto_gtk.GtkSys.wk_can_go_forward(tab.view)
+    let can_rel = !url.is_empty()
+    pluto_gtk.GtkSys.set_sensitive(app.ui.back, can_back)
+    pluto_gtk.GtkSys.set_can_target(app.ui.back, can_back)
+    pluto_gtk.GtkSys.set_sensitive(app.ui.forward, can_fwd)
+    pluto_gtk.GtkSys.set_can_target(app.ui.forward, can_fwd)
+    pluto_gtk.GtkSys.set_sensitive(app.ui.reload, can_rel)
+    pluto_gtk.GtkSys.set_can_target(app.ui.reload, can_rel)
+
+    pluto_gtk.GtkSys.set_visible(app.ui.progress, loading && !url.is_empty())
+    pluto_gtk.GtkSys.progress_set_fraction(app.ui.progress, tab.progress)
+
+    // Address site icon & labels
+    let host = match try std.url.parse(url) {
+        .Ok(u) => if u.host.starts_with("www.") { u.host[4..u.host.len()].clone() } else { u.host }
+        .Err(_) => ""
+    }
+    pluto_gtk.GtkSys.box_clear(app.ui.site_icon)
+    if url.is_empty() {
+        let sico: std.ffi.MutPtr<u8> = provide { std.mem.Arena } {
+            pluto_gtk.GtkSys.icon_new(pluto_gtk.cstr(pluto_app.icons.SEARCH))
+        }
+        pluto_gtk.GtkSys.box_append(app.ui.site_icon, sico)
+        pluto_gtk.GtkSys.label_set_text(app.ui.site_name, c"")
+        pluto_gtk.GtkSys.label_set_text(app.ui.site_note, c"Search or enter address")
+    } else {
+        let fav = pluto_gtk.GtkSys.image_from_favicon(tab.view, 16)
+        if fav is .Some(img) {
+            pluto_gtk.GtkSys.box_append(app.ui.site_icon, img)
+        } else {
+            let gico: std.ffi.MutPtr<u8> = provide { std.mem.Arena } {
+                pluto_gtk.GtkSys.icon_new(pluto_gtk.cstr(pluto_app.icons.GLOBE))
+            }
+            pluto_gtk.GtkSys.box_append(app.ui.site_icon, gico)
+        }
+        let sname = if host.is_empty() { url.clone() } else { host.clone() }
+        let snote = if title.is_empty() || title == sname { "" } else { "· ${title}" }
+        provide { std.mem.Arena } {
+            pluto_gtk.GtkSys.label_set_text(app.ui.site_name, pluto_gtk.cstr(sname))
+            pluto_gtk.GtkSys.label_set_text(app.ui.site_note, pluto_gtk.cstr(snote))
+        }
+    }
+
+    // Magic Guard shield & panel
+    let g_host = pluto_core.guard.site_host(tab.url) ?? ""
+    let site_on = g_host.is_empty() || !app.settings.site_exceptions.contains(g_host)
+    let protected = app.settings.magic_guard_enabled && site_on && tab.guard_status != GUARD_DEGRADED
+    if protected {
+        pluto_gtk.GtkSys.add_class(app.ui.shield, c"on")
+    } else {
+        pluto_gtk.GtkSys.remove_class(app.ui.shield, c"on")
+    }
+    let page_blocked = tab.blocked.len()
+    pluto_gtk.GtkSys.set_visible(app.ui.badge, page_blocked > 0)
+    let btxt = if page_blocked > 99 { "99+" } else { "${page_blocked}" }
+    let g_note_txt = if !app.settings.magic_guard_enabled {
+        "Magic Guard is off everywhere."
+    } else if tab.guard_status == GUARD_DEGRADED {
+        "Magic Guard plugin is not running in this page process."
+    } else if !g_host.is_empty() && !site_on {
+        "Protection is paused for ${g_host}."
+    } else {
+        "Blocking ads and trackers with EasyList and EasyPrivacy."
+    }
+    provide { std.mem.Arena } {
+        pluto_gtk.GtkSys.label_set_text(app.ui.badge, pluto_gtk.cstr(btxt))
+        pluto_gtk.GtkSys.label_set_text(app.ui.guard_host, pluto_gtk.cstr(if g_host.is_empty() { "No site open" } else { g_host.clone() }))
+        pluto_gtk.GtkSys.label_set_text(app.ui.guard_page, pluto_gtk.cstr("${page_blocked}"))
+        pluto_gtk.GtkSys.label_set_text(app.ui.guard_tab, pluto_gtk.cstr("${tab.blocked_tab}"))
+        pluto_gtk.GtkSys.label_set_text(app.ui.guard_note, pluto_gtk.cstr(g_note_txt))
+    }
+    pluto_gtk.GtkSys.switch_set_active(app.ui.guard_all, app.settings.magic_guard_enabled)
+    pluto_gtk.GtkSys.switch_set_active(app.ui.guard_site, site_on)
+    pluto_gtk.GtkSys.set_sensitive(app.ui.guard_site, app.settings.magic_guard_enabled && !g_host.is_empty())
+
+    // Tabs list (rebuild only when key changes so clicks aren't lost)
+    let key = std.bytes.Bytes.new()
+    for i in 0..app.tabs.len() {
+        let t = app.tabs[i]
+        key.push_u64(t.id.to_u64())
+        key.push_str("|")
+        key.push_str(if t.id == app.active_tab_id { "1" } else { "0" })
+        key.push_str("|")
+        key.push_str(if t.discarded { "z" } else { "" })
+        key.push_str(t.title)
+        key.push_str("|")
+        key.push_str(t.url)
+        key.push_str("\n")
+    }
+    let key_s = key.to_str() ?? ""
+    if key_s != app.drawn_tabs_key {
+        app.drawn_tabs_key = key_s
+        pluto_gtk.GtkSys.box_clear(app.ui.tab_list)
+        for i in 0..app.tabs.len() {
+            let t = app.tabs[i]
+            let row = pluto_gtk.GtkSys.box_new(false, 0)
+            pluto_gtk.GtkSys.add_class(row, c"row")
+            if t.id == app.active_tab_id { pluto_gtk.GtkSys.add_class(row, c"on") }
+            let inner = pluto_gtk.GtkSys.box_new(false, 10)
+            let fav = pluto_gtk.GtkSys.image_from_favicon(t.view, 16)
+            if fav is .Some(img) {
+                pluto_gtk.GtkSys.box_append(inner, img)
+            } else {
+                let gico: std.ffi.MutPtr<u8> = provide { std.mem.Arena } {
+                    pluto_gtk.GtkSys.icon_new(pluto_gtk.cstr(if t.own_by_agent { pluto_app.icons.AGENT } else { pluto_app.icons.GLOBE }))
+                }
+                pluto_gtk.GtkSys.box_append(inner, gico)
+            }
+            let shown_t = if t.title.is_empty() {
+                if tab_shown_url(t).is_empty() { "New tab" } else { tab_shown_url(t) }
+            } else {
+                t.title.clone()
+            }
+            let lbl = pluto_app.chrome.make_label(shown_t, if t.discarded { ["dim"] } else { [] }, true, false)
+            pluto_gtk.GtkSys.set_hexpand(lbl, true)
+            pluto_gtk.GtkSys.box_append(inner, lbl)
+            let pick = pluto_gtk.GtkSys.button_new(c"", .Some(inner))
+            pluto_gtk.GtkSys.add_class(pick, c"pick")
+            pluto_gtk.GtkSys.set_hexpand(pick, true)
+            pluto_gtk.GtkSys.button_on_click(pick, pluto_app.chrome.TAG_TAB_SELECT, t.id.to_i64())
+            let x = pluto_app.chrome.make_row_button(pluto_app.icons.CLOSE, "Close tab", pluto_app.chrome.TAG_TAB_CLOSE, t.id.to_i64())
+            pluto_gtk.GtkSys.box_append(row, pick)
+            pluto_gtk.GtkSys.box_append(row, x)
+            pluto_gtk.GtkSys.box_append(app.ui.tab_list, row)
+        }
+    }
+
+    // Agents UI
+    let ag_on = app.settings.allow_agents
+    pluto_gtk.GtkSys.set_visible(app.ui.agent_allow_btn, !ag_on)
+    pluto_gtk.GtkSys.set_visible(app.ui.agent_island, ag_on)
+    pluto_gtk.GtkSys.switch_set_active(app.ui.agent_on, ag_on)
+    let shareable = !tab.own_by_agent && !g_host.is_empty()
+    let is_shared = shareable && tab.shared_host == g_host
+    pluto_gtk.GtkSys.switch_set_active(app.ui.agent_share, is_shared)
+    pluto_gtk.GtkSys.set_sensitive(app.ui.agent_share, shareable)
+    let ag_note = if tab.own_by_agent {
+        "This tab belongs to an agent. It has its own cookies and logins."
+    } else if is_shared {
+        "Agents can read this tab, signed in as you, while it stays on this site. They ask before doing more."
+    } else {
+        "They work in tabs of their own, without your logins, and ask before acting on a site."
+    }
+    provide { std.mem.Arena } {
+        pluto_gtk.GtkSys.label_set_text(app.ui.agent_note, pluto_gtk.cstr(ag_note))
+    }
+    pluto_gtk.GtkSys.set_visible(app.ui.agent_resume, app.agent.stopped)
+    pluto_gtk.GtkSys.set_visible(app.ui.agent_sites, !app.agent.sites.is_empty())
+    pluto_gtk.GtkSys.box_clear(app.ui.agent_site_list)
+    for i in 0..app.agent.sites.len() {
+        let sg = app.agent.sites[i]
+        let row = pluto_gtk.GtkSys.box_new(false, 8)
+        pluto_gtk.GtkSys.box_append(row, pluto_app.chrome.make_label(sg.host, [], true, false))
+        let lvl = pluto_app.chrome.make_label(if sg.level == pluto_app.agent.LEVEL_DEBUG { "act and debug" } else { "act" }, ["dim", "small"], true, false)
+        pluto_gtk.GtkSys.set_hexpand(lvl, true)
+        pluto_gtk.GtkSys.box_append(row, lvl)
+        pluto_gtk.GtkSys.box_append(row, pluto_app.chrome.make_row_button(pluto_app.icons.CLOSE, "Stop allowing", pluto_app.chrome.TAG_AGENT_FORGET_SITE, i.to_i64()))
+        pluto_gtk.GtkSys.box_append(app.ui.agent_site_list, row)
+    }
+
+    draw_keys(mut app)
+    draw_update(app)
+}

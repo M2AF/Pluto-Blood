@@ -1,0 +1,30 @@
+namespace pluto_core.release
+
+fn make_reply(tag: str, name: str, url: str, digest_json: str) -> str {
+    "{\"tag_name\":\"${tag}\",\"assets\":[{\"name\":\"LICENSE\",\"browser_download_url\":\"${DOWNLOADS}x/LICENSE\",\"digest\":null,\"size\":1},{\"name\":\"${name}\",\"browser_download_url\":\"${url}\",\"digest\":${digest_json},\"size\":9}]}"
+}
+
+test "only newer releases from the project are offered" {
+    let url = "${DOWNLOADS}v0.10.0/pluto_0.10.0_amd64.deb"
+    let digest = "\"sha256:AB\""
+    let r = newer(make_reply("v0.10.0", "pluto_0.10.0_amd64.deb", url, digest), "0.9.9", DOWNLOADS, { n, v => matches_linux_deb(n, v) })?
+    assert r is .Some(rel) && rel.version == "0.10.0" && rel.sha256 == "ab"
+
+    let same = newer(make_reply("v0.10.0", "pluto_0.10.0_amd64.deb", url, digest), "0.10.0", DOWNLOADS, { n, v => matches_linux_deb(n, v) })?
+    assert same.is_none()
+
+    let older = newer(make_reply("v0.9.9", "pluto_0.9.9_amd64.deb", url, digest), "0.10.0", DOWNLOADS, { n, v => matches_linux_deb(n, v) })?
+    assert older.is_none()
+
+    let beta = newer(make_reply("v0.11.0-beta", "pluto_0.11.0_amd64.deb", url, digest), "0.10.0", DOWNLOADS, { n, v => matches_linux_deb(n, v) })?
+    assert beta.is_none()
+
+    let bad_url = try newer(make_reply("v9.0.0", "pluto_9.0.0_amd64.deb", "https://github.com/Evil/Pluto/releases/download/v9/pluto_9.0.0_amd64.deb", digest), "0.1.0", DOWNLOADS, { n, v => matches_linux_deb(n, v) })
+    assert bad_url.is_err()
+
+    let bad_digest = try newer(make_reply("v9.0.0", "pluto_9.0.0_amd64.deb", url, "null"), "0.1.0", DOWNLOADS, { n, v => matches_linux_deb(n, v) })
+    assert bad_digest.is_err()
+
+    let bad_json = try newer("<html>", "0.1.0", DOWNLOADS, { n, v => matches_linux_deb(n, v) })
+    assert bad_json.is_err()
+}

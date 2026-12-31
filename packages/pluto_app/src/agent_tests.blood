@@ -1,0 +1,23 @@
+namespace pluto_app.agent
+
+test "risky button detection spans multiple languages" {
+    assert is_risky_label("Buy now")
+    assert is_risky_label("Submit payment")
+    assert is_risky_label("Delete account")
+    assert is_risky_label("Comprar ahora")
+    assert is_risky_label("Payer")
+    assert is_risky_label("Bezahlen")
+    assert !is_risky_label("Read more")
+    assert !is_risky_label("Next page")
+}
+
+test "site grants upgrade and can be forgotten" {
+    let st = new_agent_state()
+    assert site_level(st, "example.com") == LEVEL_READ
+    grant_site(mut st, "example.com", LEVEL_ACT)
+    assert site_level(st, "example.com") == LEVEL_ACT
+    grant_site(mut st, "example.com", LEVEL_DEBUG)
+    assert site_level(st, "example.com") == LEVEL_DEBUG
+    forget_site_at(mut st, 0)
+    assert site_level(st, "example.com") == LEVEL_READ
+}

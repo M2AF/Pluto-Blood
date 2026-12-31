@@ -1,0 +1,863 @@
+namespace pluto_app.chrome
+
+pub const STRIP: i32 = 58
+pub const EDGE: i32 = 10
+
+// Action tags dispatched through pluto_cb_action(ctx, tag, a0, a1, text)
+pub const TAG_NEW_TAB: u64 = 1
+pub const TAG_BACK: u64 = 2
+pub const TAG_FORWARD: u64 = 3
+pub const TAG_RELOAD: u64 = 4
+pub const TAG_MINIMIZE: u64 = 5
+pub const TAG_MAXIMIZE: u64 = 6
+pub const TAG_CLOSE_WIN: u64 = 7
+pub const TAG_CLICK_PANEL: u64 = 8       // a0 = panel id
+pub const TAG_GUARD_RELOAD: u64 = 9
+pub const TAG_CLEAR_RECENTS: u64 = 10
+pub const TAG_GUARD_SITE_SW: u64 = 11    // a0 = active
+pub const TAG_GUARD_ALL_SW: u64 = 12     // a0 = active
+pub const TAG_SHOW_BAR_SW: u64 = 13      // a0 = active
+pub const TAG_SITE_CLICK: u64 = 14
+pub const TAG_URL_CHANGED: u64 = 15
+pub const TAG_URL_ACTIVATE: u64 = 16
+pub const TAG_URL_FOCUS_LEAVE: u64 = 17
+pub const TAG_FIND_CHANGED: u64 = 18
+pub const TAG_FIND_NEXT: u64 = 19
+pub const TAG_FIND_PREV: u64 = 20
+pub const TAG_FIND_CLOSE: u64 = 21
+pub const TAG_WIN_MAXIMIZED: u64 = 22
+pub const TAG_WIN_DESTROY: u64 = 23
+pub const TAG_TAB_SELECT: u64 = 24       // a0 = tab_id
+pub const TAG_TAB_CLOSE: u64 = 25        // a0 = tab_id
+pub const TAG_SUGGEST_PICK: u64 = 26     // a0 = choice idx
+pub const TAG_TIMER_HIDE: u64 = 27       // a0 = hide_turn
+pub const TAG_TIMER_HOVER: u64 = 28      // a0 = hover_turn
+pub const TAG_TIMER_TOAST: u64 = 29      // a0 = toast_turn
+pub const TAG_TIMER_DRAW: u64 = 30
+pub const TAG_PLACE_PANELS: u64 = 31
+pub const TAG_PHISHING_ANS: u64 = 32     // a0 = btn idx, a1 = tab_id
+pub const TAG_CLOSE_TAB_DEFER: u64 = 33  // a0 = tab_id
+pub const TAG_TIMER_SLEEP: u64 = 34
+pub const TAG_TIMER_LOGINS_INIT: u64 = 35
+
+// Downloads tags
+pub const TAG_DL_OPEN_FOLDER: u64 = 40
+pub const TAG_DL_CLEAR: u64 = 41
+pub const TAG_DL_OPEN_ITEM: u64 = 42     // a0 = dl_id
+pub const TAG_DL_SHOW_ITEM: u64 = 43     // a0 = dl_id
+pub const TAG_DL_CANCEL_ITEM: u64 = 44   // a0 = dl_id
+pub const TAG_DL_REDRAW: u64 = 45
+pub const TAG_DL_HIDE_PANEL: u64 = 46    // a0 = hover_turn
+
+// Passwords / Keyring tags
+pub const TAG_KEYS_SHOW_ADD: u64 = 50
+pub const TAG_KEYS_SHOW_IMPORT: u64 = 51
+pub const TAG_KEYS_BACK: u64 = 52
+pub const TAG_KEYS_FIND_CHANGED: u64 = 53
+pub const TAG_KEYS_ADD_SAVE: u64 = 54
+pub const TAG_KEYS_GENERATE: u64 = 55
+pub const TAG_KEYS_CHOOSE_CSV: u64 = 56
+pub const TAG_KEYS_CSV_CHOSEN: u64 = 57  // a0 = ok, text = path
+pub const TAG_KEYS_OFFER_SAVE: u64 = 58
+pub const TAG_KEYS_OFFER_LATER: u64 = 59
+pub const TAG_KEYS_OFFER_NEVER: u64 = 60
+pub const TAG_KEYS_FILL: u64 = 61        // a0 = login_id
+pub const TAG_KEYS_COPY: u64 = 62        // a0 = login_id
+pub const TAG_KEYS_REVEAL: u64 = 63      // a0 = login_id
+pub const TAG_KEYS_DELETE: u64 = 64      // a0 = login_id
+pub const TAG_KEYS_UNLOCK: u64 = 65
+pub const TAG_KEYS_UNLOCK_DONE: u64 = 66 // a0 = ok
+pub const TAG_KEYS_PKCHECK_DONE: u64 = 67 // a0 = exit_code, a1 = packed_secret
+pub const TAG_KEYS_CLIP_CLEAR: u64 = 68  // a0 = clip_turn
+pub const TAG_KEYS_DEL_CSV_ANS: u64 = 69 // a0 = btn_idx
+
+// Agents tags
+pub const TAG_AGENT_ENABLE_BTN: u64 = 70
+pub const TAG_AGENT_ON_SW: u64 = 71      // a0 = active
+pub const TAG_AGENT_SHARE_SW: u64 = 72   // a0 = active
+pub const TAG_AGENT_RESUME: u64 = 73
+pub const TAG_AGENT_COPY_CLAUDE: u64 = 74
+pub const TAG_AGENT_COPY_CODEX: u64 = 75
+pub const TAG_AGENT_OPEN_FOLDER: u64 = 76
+pub const TAG_AGENT_FORGET_SITE: u64 = 77 // a0 = site idx
+pub const TAG_AGENT_CARD_YES: u64 = 78
+pub const TAG_AGENT_CARD_ALWAYS: u64 = 79
+pub const TAG_AGENT_CARD_SHOW: u64 = 80
+pub const TAG_AGENT_CARD_PAUSE: u64 = 81
+pub const TAG_AGENT_CARD_NO: u64 = 82
+pub const TAG_AGENT_OPEN_PANEL: u64 = 83
+pub const TAG_AGENT_RESET_COPY: u64 = 84 // a0 = 0 claude, 1 codex
+pub const TAG_AGENT_WAIT_POLL: u64 = 85  // a0 = js_req_id
+
+// Updates / Default browser tags
+pub const TAG_UPDATE_CLICK: u64 = 90
+pub const TAG_UPDATE_LATER: u64 = 91
+pub const TAG_DEFAULT_BROWSER: u64 = 92
+pub const TAG_TIMER_UPDATE_FIRST: u64 = 93
+pub const TAG_TIMER_UPDATE_DAILY: u64 = 94
+pub const TAG_UPDATE_INSTALL_DONE: u64 = 95 // a0 = exit_code
+pub const TAG_UPDATE_RESTART_ANS: u64 = 96  // a0 = btn_idx
+pub const TAG_KEYS_DELETE_ANS: u64 = 97     // a0 = btn_idx, a1 = login_id
+
+// Key controller tags
+pub const KEY_TAG_WINDOW: u64 = 1
+pub const KEY_TAG_URL: u64 = 2
+
+// Panel IDs
+pub const PANEL_NONE: i32 = 0
+pub const PANEL_TABS: i32 = 1
+pub const PANEL_GUARD: i32 = 2
+pub const PANEL_KEYS: i32 = 3
+pub const PANEL_DOWN: i32 = 4
+pub const PANEL_AGENT: i32 = 5
+pub const PANEL_SUGGEST: i32 = 6
+
+pub struct Chrome {
+    pub nub: std.ffi.MutPtr<u8>
+    pub bar: std.ffi.MutPtr<u8>
+    pub islands: Vec<u64>
+
+    pub tabs: std.ffi.MutPtr<u8>
+    pub tab_count: std.ffi.MutPtr<u8>
+    pub new_tab: std.ffi.MutPtr<u8>
+    pub back: std.ffi.MutPtr<u8>
+    pub forward: std.ffi.MutPtr<u8>
+    pub reload: std.ffi.MutPtr<u8>
+    pub reload_icon: std.ffi.MutPtr<u8>
+    pub address: std.ffi.MutPtr<u8>
+    pub site_icon: std.ffi.MutPtr<u8>
+    pub site: std.ffi.MutPtr<u8>
+    pub site_name: std.ffi.MutPtr<u8>
+    pub site_note: std.ffi.MutPtr<u8>
+    pub url: std.ffi.MutPtr<u8>
+    pub progress: std.ffi.MutPtr<u8>
+    pub guard: std.ffi.MutPtr<u8>
+    pub shield: std.ffi.MutPtr<u8>
+    pub badge: std.ffi.MutPtr<u8>
+    pub keys: std.ffi.MutPtr<u8>
+    pub keys_badge: std.ffi.MutPtr<u8>
+    pub down: std.ffi.MutPtr<u8>
+    pub down_badge: std.ffi.MutPtr<u8>
+    pub agent: std.ffi.MutPtr<u8>
+    pub agent_island: std.ffi.MutPtr<u8>
+    pub minimize: std.ffi.MutPtr<u8>
+    pub maximize: std.ffi.MutPtr<u8>
+    pub maximize_icon: std.ffi.MutPtr<u8>
+    pub close: std.ffi.MutPtr<u8>
+
+    // Tabs panel
+    pub tabs_panel: std.ffi.MutPtr<u8>
+    pub tab_list: std.ffi.MutPtr<u8>
+    pub show_bar: std.ffi.MutPtr<u8>
+    pub update_btn: std.ffi.MutPtr<u8>
+    pub update_note: std.ffi.MutPtr<u8>
+    pub default_btn: std.ffi.MutPtr<u8>
+    pub agent_allow_btn: std.ffi.MutPtr<u8>
+
+    // Suggest panel
+    pub suggest_panel: std.ffi.MutPtr<u8>
+    pub suggest_list: std.ffi.MutPtr<u8>
+    pub clear_recents: std.ffi.MutPtr<u8>
+
+    // Guard panel
+    pub guard_panel: std.ffi.MutPtr<u8>
+    pub guard_host: std.ffi.MutPtr<u8>
+    pub guard_site: std.ffi.MutPtr<u8>
+    pub guard_all: std.ffi.MutPtr<u8>
+    pub guard_page: std.ffi.MutPtr<u8>
+    pub guard_tab: std.ffi.MutPtr<u8>
+    pub guard_note: std.ffi.MutPtr<u8>
+    pub guard_reload: std.ffi.MutPtr<u8>
+
+    // Keys panel
+    pub keys_panel: std.ffi.MutPtr<u8>
+    pub keys_offer: std.ffi.MutPtr<u8>
+    pub keys_offer_title: std.ffi.MutPtr<u8>
+    pub keys_offer_site: std.ffi.MutPtr<u8>
+    pub keys_offer_name: std.ffi.MutPtr<u8>
+    pub keys_main: std.ffi.MutPtr<u8>
+    pub keys_here: std.ffi.MutPtr<u8>
+    pub keys_here_list: std.ffi.MutPtr<u8>
+    pub keys_find: std.ffi.MutPtr<u8>
+    pub keys_list: std.ffi.MutPtr<u8>
+    pub keys_note: std.ffi.MutPtr<u8>
+    pub keys_unlock_btn: std.ffi.MutPtr<u8>
+    pub keys_add: std.ffi.MutPtr<u8>
+    pub keys_add_site: std.ffi.MutPtr<u8>
+    pub keys_add_name: std.ffi.MutPtr<u8>
+    pub keys_add_pass: std.ffi.MutPtr<u8>
+    pub keys_import: std.ffi.MutPtr<u8>
+
+    // Downloads panel
+    pub down_panel: std.ffi.MutPtr<u8>
+    pub down_list: std.ffi.MutPtr<u8>
+    pub down_scroller: std.ffi.MutPtr<u8>
+    pub down_nothing: std.ffi.MutPtr<u8>
+    pub down_clear: std.ffi.MutPtr<u8>
+
+    // Agents panel + card
+    pub agent_panel: std.ffi.MutPtr<u8>
+    pub agent_on: std.ffi.MutPtr<u8>
+    pub agent_share: std.ffi.MutPtr<u8>
+    pub agent_note: std.ffi.MutPtr<u8>
+    pub agent_sites: std.ffi.MutPtr<u8>
+    pub agent_site_list: std.ffi.MutPtr<u8>
+    pub agent_resume: std.ffi.MutPtr<u8>
+    pub agent_copy_claude: std.ffi.MutPtr<u8>
+    pub agent_copy_codex: std.ffi.MutPtr<u8>
+    pub agent_card: std.ffi.MutPtr<u8>
+    pub agent_card_dot: std.ffi.MutPtr<u8>
+    pub agent_card_text: std.ffi.MutPtr<u8>
+    pub agent_card_small: std.ffi.MutPtr<u8>
+    pub agent_card_yes: std.ffi.MutPtr<u8>
+    pub agent_card_always: std.ffi.MutPtr<u8>
+    pub agent_card_show: std.ffi.MutPtr<u8>
+    pub agent_card_pause: std.ffi.MutPtr<u8>
+    pub agent_card_pause_icon: std.ffi.MutPtr<u8>
+    pub agent_card_no: std.ffi.MutPtr<u8>
+
+    // Update card
+    pub update_card: std.ffi.MutPtr<u8>
+    pub update_card_text: std.ffi.MutPtr<u8>
+    pub update_card_go: std.ffi.MutPtr<u8>
+
+    // Find & Toast
+    pub find_panel: std.ffi.MutPtr<u8>
+    pub find_text: std.ffi.MutPtr<u8>
+    pub find_count: std.ffi.MutPtr<u8>
+    pub toast: std.ffi.MutPtr<u8>
+    pub toast_text: std.ffi.MutPtr<u8>
+}
+
+pub fn add_classes(w: std.ffi.MutPtr<u8>, classes: Vec<str>) needs { pluto_gtk.GtkSys } {
+    provide { std.mem.Arena } {
+        for i in 0..classes.len() {
+            pluto_gtk.GtkSys.add_class(w, pluto_gtk.cstr(classes[i]))
+        }
+    }
+}
+
+pub fn make_label(text: str, classes: Vec<str>, ellipsize: bool, wrap: bool) -> std.ffi.MutPtr<u8> needs { pluto_gtk.GtkSys } {
+    let l: std.ffi.MutPtr<u8> = provide { std.mem.Arena } {
+        pluto_gtk.GtkSys.label_new(pluto_gtk.cstr(text), ellipsize, wrap)
+    }
+    add_classes(l, classes)
+    l
+}
+
+pub fn make_note(text: str) -> std.ffi.MutPtr<u8> needs { pluto_gtk.GtkSys } {
+    let n = make_label(text, ["dim", "small", "note"], false, true)
+    pluto_gtk.GtkSys.label_set_max_width_chars(n, 36)
+    n
+}
+
+pub fn make_icon_button(path: str, name: str, hint: str, tag: u64, a0: i64) -> (std.ffi.MutPtr<u8>, std.ffi.MutPtr<u8>) needs { pluto_gtk.GtkSys } {
+    let icon: std.ffi.MutPtr<u8> = provide { std.mem.Arena } {
+        pluto_gtk.GtkSys.icon_new(pluto_gtk.cstr(path))
+    }
+    let btn = pluto_gtk.GtkSys.button_new(c"", .Some(icon))
+    pluto_gtk.GtkSys.set_valign(btn, pluto_gtk.ALIGN_CENTER)
+    provide { std.mem.Arena } {
+        pluto_gtk.GtkSys.set_accessible_label(btn, pluto_gtk.cstr(name))
+        if !hint.is_empty() {
+            pluto_gtk.GtkSys.set_tooltip(btn, pluto_gtk.cstr(hint))
+        }
+    }
+    if tag != 0 {
+        pluto_gtk.GtkSys.button_on_click(btn, tag, a0)
+    }
+    (btn, icon)
+}
+
+pub fn make_text_button(text: str, classes: Vec<str>, tag: u64, a0: i64) -> std.ffi.MutPtr<u8> needs { pluto_gtk.GtkSys } {
+    let btn: std.ffi.MutPtr<u8> = provide { std.mem.Arena } {
+        pluto_gtk.GtkSys.button_new(pluto_gtk.cstr(text), .None)
+    }
+    add_classes(btn, classes)
+    if tag != 0 {
+        pluto_gtk.GtkSys.button_on_click(btn, tag, a0)
+    }
+    btn
+}
+
+pub fn make_row_button(path: str, name: str, tag: u64, a0: i64) -> std.ffi.MutPtr<u8> needs { pluto_gtk.GtkSys } {
+    let pair = make_icon_button(path, name, name, tag, a0)
+    add_classes(pair.0, ["x", "lit"])
+    pair.0
+}
+
+fn make_island(children: Vec<std.ffi.MutPtr<u8>>) -> std.ffi.MutPtr<u8> needs { pluto_gtk.GtkSys } {
+    let b = pluto_gtk.GtkSys.box_new(false, 2)
+    add_classes(b, ["island", "glass"])
+    for i in 0..children.len() {
+        pluto_gtk.GtkSys.box_append(b, children[i])
+    }
+    b
+}
+
+fn make_panel(cls: str, width: i32) -> std.ffi.MutPtr<u8> needs { pluto_gtk.GtkSys } {
+    let p = pluto_gtk.GtkSys.box_new(true, 0)
+    add_classes(p, ["panel", "glass", cls.clone()])
+    pluto_gtk.GtkSys.set_halign(p, pluto_gtk.ALIGN_START)
+    pluto_gtk.GtkSys.set_valign(p, pluto_gtk.ALIGN_START)
+    pluto_gtk.GtkSys.set_margins(p, STRIP, -1, -1, -1)
+    if width > 0 {
+        pluto_gtk.GtkSys.set_size_request(p, width, -1)
+    }
+    p
+}
+
+fn make_switch_row(text: str, tag: u64) -> (std.ffi.MutPtr<u8>, std.ffi.MutPtr<u8>) needs { pluto_gtk.GtkSys } {
+    let row = pluto_gtk.GtkSys.box_new(false, 12)
+    pluto_gtk.GtkSys.set_size_request(row, -1, 36)
+    let lbl = make_label(text, [], true, false)
+    pluto_gtk.GtkSys.set_hexpand(lbl, true)
+    let sw = pluto_gtk.GtkSys.switch_new()
+    provide { std.mem.Arena } {
+        pluto_gtk.GtkSys.set_accessible_label(sw, pluto_gtk.cstr(text))
+    }
+    if tag != 0 {
+        pluto_gtk.GtkSys.switch_on_toggle(sw, tag, 0)
+    }
+    pluto_gtk.GtkSys.box_append(row, lbl)
+    pluto_gtk.GtkSys.box_append(row, sw)
+    (row, sw)
+}
+
+fn make_badged(btn: std.ffi.MutPtr<u8>) -> (std.ffi.MutPtr<u8>, std.ffi.MutPtr<u8>, std.ffi.MutPtr<u8>) needs { pluto_gtk.GtkSys } {
+    let isl = make_island([btn])
+    let badge = make_label("", ["badge"], false, false)
+    pluto_gtk.GtkSys.set_halign(badge, pluto_gtk.ALIGN_END)
+    pluto_gtk.GtkSys.set_valign(badge, pluto_gtk.ALIGN_START)
+    pluto_gtk.GtkSys.set_margins(badge, 3, -1, -1, 3)
+    pluto_gtk.GtkSys.set_can_target(badge, false)
+    pluto_gtk.GtkSys.set_visible(badge, false)
+    let ov = pluto_gtk.GtkSys.overlay_new(isl)
+    pluto_gtk.GtkSys.overlay_add(ov, badge)
+    (isl, badge, ov)
+}
+
+fn make_field(name: str, password: bool) -> (std.ffi.MutPtr<u8>, std.ffi.MutPtr<u8>) needs { pluto_gtk.GtkSys } {
+    let txt = pluto_gtk.GtkSys.text_new(c"", password)
+    add_classes(txt, ["field"])
+    pluto_gtk.GtkSys.set_hexpand(txt, true)
+    provide { std.mem.Arena } {
+        pluto_gtk.GtkSys.set_accessible_label(txt, pluto_gtk.cstr(name))
+    }
+    let col = pluto_gtk.GtkSys.box_new(true, 0)
+    pluto_gtk.GtkSys.set_margins(col, 10, -1, -1, -1)
+    pluto_gtk.GtkSys.box_append(col, make_label(name, ["dim", "small"], true, false))
+    pluto_gtk.GtkSys.box_append(col, txt)
+    (col, txt)
+}
+
+fn make_actions(btns: Vec<std.ffi.MutPtr<u8>>) -> std.ffi.MutPtr<u8> needs { pluto_gtk.GtkSys } {
+    let row = pluto_gtk.GtkSys.box_new(false, 6)
+    pluto_gtk.GtkSys.box_set_homogeneous(row, true)
+    pluto_gtk.GtkSys.set_margins(row, 10, -1, -1, -1)
+    for i in 0..btns.len() {
+        add_classes(btns[i], ["action"])
+        pluto_gtk.GtkSys.box_append(row, btns[i])
+    }
+    row
+}
+
+fn make_card() -> std.ffi.MutPtr<u8> needs { pluto_gtk.GtkSys } {
+    let card = pluto_gtk.GtkSys.box_new(false, 6)
+    add_classes(card, ["glass", "card"])
+    pluto_gtk.GtkSys.set_halign(card, pluto_gtk.ALIGN_CENTER)
+    pluto_gtk.GtkSys.set_valign(card, pluto_gtk.ALIGN_START)
+    pluto_gtk.GtkSys.set_margins(card, STRIP, -1, -1, -1)
+    card
+}
+
+pub fn build_chrome(assets_ui_dir: str) -> Chrome needs { pluto_gtk.GtkSys } {
+    // ── Left nav island ─────────────────────────────────────────────────
+    let back_p = make_icon_button(pluto_app.icons.BACK, "Back", "Back (Alt+Left)", TAG_BACK, 0)
+    let fwd_p = make_icon_button(pluto_app.icons.FORWARD, "Forward", "Forward (Alt+Right)", TAG_FORWARD, 0)
+    let rel_p = make_icon_button(pluto_app.icons.RELOAD, "Reload", "Reload (Ctrl+R)", TAG_RELOAD, 0)
+    let nav = make_island([back_p.0, fwd_p.0, rel_p.0])
+    let left = pluto_gtk.GtkSys.box_new(false, 8)
+    pluto_gtk.GtkSys.box_append(left, nav)
+
+    // ── Center islands: new tab, tabs, address, guard, keys, down, agent ─
+    let new_tab_p = make_icon_button(pluto_app.icons.PLUS, "New tab", "New tab (Ctrl+T)", TAG_NEW_TAB, 0)
+    let new_island = make_island([new_tab_p.0])
+
+    let tab_count = make_label("1", ["count"], false, false)
+    pluto_gtk.GtkSys.set_valign(tab_count, pluto_gtk.ALIGN_CENTER)
+    let tabs_inner = pluto_gtk.GtkSys.box_new(false, 8)
+    let tabs_ico: std.ffi.MutPtr<u8> = provide { std.mem.Arena } {
+        pluto_gtk.GtkSys.icon_new(pluto_gtk.cstr(pluto_app.icons.TABS))
+    }
+    pluto_gtk.GtkSys.box_append(tabs_inner, tabs_ico)
+    pluto_gtk.GtkSys.box_append(tabs_inner, make_label("Tabs", [], false, false))
+    pluto_gtk.GtkSys.box_append(tabs_inner, tab_count)
+    let tabs_btn = pluto_gtk.GtkSys.button_new(c"", .Some(tabs_inner))
+    add_classes(tabs_btn, ["label"])
+    pluto_gtk.GtkSys.set_accessible_label(tabs_btn, c"Tabs")
+    pluto_gtk.GtkSys.button_on_click(tabs_btn, TAG_CLICK_PANEL, PANEL_TABS.to_i64())
+    let tabs_island = make_island([tabs_btn])
+
+    // Address island
+    let site_icon = pluto_gtk.GtkSys.box_new(false, 0)
+    pluto_gtk.GtkSys.set_size_request(site_icon, 18, -1)
+    pluto_gtk.GtkSys.set_valign(site_icon, pluto_gtk.ALIGN_CENTER)
+    let site_name = make_label("", [], true, false)
+    let site_note = make_label("", ["dim"], true, false)
+    pluto_gtk.GtkSys.set_hexpand(site_note, true)
+    let site_inner = pluto_gtk.GtkSys.box_new(false, 8)
+    pluto_gtk.GtkSys.box_append(site_inner, site_name)
+    pluto_gtk.GtkSys.box_append(site_inner, site_note)
+    let site_btn = pluto_gtk.GtkSys.button_new(c"", .Some(site_inner))
+    add_classes(site_btn, ["site"])
+    pluto_gtk.GtkSys.set_hexpand(site_btn, true)
+    pluto_gtk.GtkSys.set_tooltip(site_btn, c"Edit address (Ctrl+L)")
+    pluto_gtk.GtkSys.button_on_click(site_btn, TAG_SITE_CLICK, 0)
+
+    let url_txt = pluto_gtk.GtkSys.text_new(c"Search or enter address", false)
+    pluto_gtk.GtkSys.set_hexpand(url_txt, true)
+    pluto_gtk.GtkSys.set_visible(url_txt, false)
+    pluto_gtk.GtkSys.set_accessible_label(url_txt, c"Search or enter address")
+    pluto_gtk.GtkSys.text_on_changed(url_txt, TAG_URL_CHANGED, 0)
+    pluto_gtk.GtkSys.text_on_activate(url_txt, TAG_URL_ACTIVATE, 0)
+    pluto_gtk.GtkSys.add_key_controller(url_txt, false, KEY_TAG_URL)
+    pluto_gtk.GtkSys.add_focus_leave(url_txt, TAG_URL_FOCUS_LEAVE)
+
+    let addr_line = pluto_gtk.GtkSys.box_new(false, 0)
+    pluto_gtk.GtkSys.box_append(addr_line, site_icon)
+    pluto_gtk.GtkSys.box_append(addr_line, site_btn)
+    pluto_gtk.GtkSys.box_append(addr_line, url_txt)
+    let progress = pluto_gtk.GtkSys.progress_new()
+    pluto_gtk.GtkSys.set_valign(progress, pluto_gtk.ALIGN_END)
+    pluto_gtk.GtkSys.set_can_target(progress, false)
+    pluto_gtk.GtkSys.set_visible(progress, false)
+    let addr_ov = pluto_gtk.GtkSys.overlay_new(addr_line)
+    pluto_gtk.GtkSys.set_hexpand(addr_ov, true)
+    pluto_gtk.GtkSys.overlay_add(addr_ov, progress)
+    let address = make_island([addr_ov])
+    add_classes(address, ["address"])
+    pluto_gtk.GtkSys.set_hexpand(address, true)
+
+    let guard_p = make_icon_button(pluto_app.icons.SHIELD, "Magic Guard", "", TAG_CLICK_PANEL, PANEL_GUARD.to_i64())
+    add_classes(guard_p.1, ["shield"])
+    let guard_b = make_badged(guard_p.0)
+
+    let keys_p = make_icon_button(pluto_app.icons.KEY, "Passwords", "", TAG_CLICK_PANEL, PANEL_KEYS.to_i64())
+    let keys_b = make_badged(keys_p.0)
+
+    let down_p = make_icon_button(pluto_app.icons.DOWNLOADS, "Downloads", "", TAG_CLICK_PANEL, PANEL_DOWN.to_i64())
+    let down_b = make_badged(down_p.0)
+
+    let agent_p = make_icon_button(pluto_app.icons.AGENT, "AI agents", "", TAG_CLICK_PANEL, PANEL_AGENT.to_i64())
+    let agent_island = make_island([agent_p.0])
+    pluto_gtk.GtkSys.set_visible(agent_island, false)
+
+    let center = pluto_gtk.GtkSys.box_new(false, 8)
+    pluto_gtk.GtkSys.box_append(center, new_island)
+    pluto_gtk.GtkSys.box_append(center, tabs_island)
+    pluto_gtk.GtkSys.box_append(center, address)
+    pluto_gtk.GtkSys.box_append(center, guard_b.2)
+    pluto_gtk.GtkSys.box_append(center, keys_b.2)
+    pluto_gtk.GtkSys.box_append(center, down_b.2)
+    pluto_gtk.GtkSys.box_append(center, agent_island)
+
+    // ── Right window controls island ────────────────────────────────────
+    let min_p = make_icon_button(pluto_app.icons.MINIMIZE, "Minimize", "", TAG_MINIMIZE, 0)
+    let max_p = make_icon_button(pluto_app.icons.MAXIMIZE, "Maximize", "", TAG_MAXIMIZE, 0)
+    let cls_p = make_icon_button(pluto_app.icons.CLOSE, "Close window", "", TAG_CLOSE_WIN, 0)
+    add_classes(cls_p.0, ["close"])
+    let win_island = make_island([min_p.0, max_p.0, cls_p.0])
+
+    let bar = pluto_gtk.GtkSys.box_new(false, 0)
+    pluto_gtk.GtkSys.set_valign(bar, pluto_gtk.ALIGN_START)
+    pluto_gtk.GtkSys.box_append(bar, left)
+    pluto_gtk.GtkSys.box_append(bar, center)
+    pluto_gtk.GtkSys.box_append(bar, win_island)
+    pluto_gtk.GtkSys.set_bar_layout(bar)
+
+    // ── Tabs dropdown panel ─────────────────────────────────────────────
+    let tabs_panel = make_panel("tabs", 340)
+    let tab_list = pluto_gtk.GtkSys.box_new(true, 0)
+    pluto_gtk.GtkSys.box_append(tabs_panel, pluto_gtk.GtkSys.scroller_new(tab_list, 456))
+    let show_bar_p = make_switch_row("Always show the bar", TAG_SHOW_BAR_SW)
+    pluto_gtk.GtkSys.set_margins(show_bar_p.0, -1, -1, 10, 8)
+    let rule = pluto_gtk.GtkSys.box_new(true, 0)
+    add_classes(rule, ["rule"])
+    pluto_gtk.GtkSys.set_margins(rule, 6, -1, -1, -1)
+    pluto_gtk.GtkSys.box_append(rule, show_bar_p.0)
+    pluto_gtk.GtkSys.box_append(tabs_panel, rule)
+
+    let update_btn = make_text_button("Pluto ${pluto_core.release.VERSION} · Check for updates", ["quiet"], TAG_UPDATE_CLICK, 0)
+    let update_note = make_note("")
+    pluto_gtk.GtkSys.set_visible(update_note, false)
+    let default_btn = make_text_button("Make Pluto the default browser", ["quiet"], TAG_DEFAULT_BROWSER, 0)
+    pluto_gtk.GtkSys.set_visible(default_btn, false)
+    let agent_allow_btn = make_text_button("Let AI agents use Pluto", ["quiet"], TAG_AGENT_ENABLE_BTN, 0)
+    pluto_gtk.GtkSys.box_append(tabs_panel, update_btn)
+    pluto_gtk.GtkSys.box_append(tabs_panel, update_note)
+    pluto_gtk.GtkSys.box_append(tabs_panel, default_btn)
+    pluto_gtk.GtkSys.box_append(tabs_panel, agent_allow_btn)
+
+    // ── Suggestions panel ───────────────────────────────────────────────
+    let suggest_panel = make_panel("suggest", 0)
+    let suggest_list = pluto_gtk.GtkSys.box_new(true, 0)
+    pluto_gtk.GtkSys.box_append(suggest_panel, pluto_gtk.GtkSys.scroller_new(suggest_list, 320))
+    let clear_recents = make_text_button("Clear recent sites", ["quiet"], TAG_CLEAR_RECENTS, 0)
+    pluto_gtk.GtkSys.set_focus_on_click(clear_recents, false)
+    pluto_gtk.GtkSys.box_append(suggest_panel, clear_recents)
+
+    // ── Magic Guard panel ───────────────────────────────────────────────
+    let guard_panel = make_panel("guard", 296)
+    let g_head = pluto_gtk.GtkSys.box_new(false, 12)
+    pluto_gtk.GtkSys.set_margins(g_head, -1, 10, -1, -1)
+    let mascot_path = std.path.join(assets_ui_dir, "magic-guard.png")
+    let mascot: std.ffi.MutPtr<u8> = provide { std.mem.Arena } {
+        pluto_gtk.GtkSys.image_from_file(pluto_gtk.cstr(mascot_path), 40)
+    }
+    add_classes(mascot, ["mascot"])
+    pluto_gtk.GtkSys.box_append(g_head, mascot)
+    let g_names = pluto_gtk.GtkSys.box_new(true, 0)
+    pluto_gtk.GtkSys.set_valign(g_names, pluto_gtk.ALIGN_CENTER)
+    pluto_gtk.GtkSys.box_append(g_names, make_label("Magic Guard", ["title"], true, false))
+    let guard_host = make_label("", ["dim", "small"], true, false)
+    pluto_gtk.GtkSys.box_append(g_names, guard_host)
+    pluto_gtk.GtkSys.box_append(g_head, g_names)
+    pluto_gtk.GtkSys.box_append(guard_panel, g_head)
+
+    let g_site_p = make_switch_row("Protection for this site", TAG_GUARD_SITE_SW)
+    let g_all_p = make_switch_row("Magic Guard everywhere", TAG_GUARD_ALL_SW)
+    pluto_gtk.GtkSys.box_append(guard_panel, g_site_p.0)
+    pluto_gtk.GtkSys.box_append(guard_panel, g_all_p.0)
+
+    let g_stats = pluto_gtk.GtkSys.box_new(false, 0)
+    pluto_gtk.GtkSys.box_set_homogeneous(g_stats, true)
+    add_classes(g_stats, ["rule"])
+    pluto_gtk.GtkSys.set_margins(g_stats, 8, 10, -1, -1)
+    let guard_page = make_label("0", ["number"], false, false)
+    let gp_col = pluto_gtk.GtkSys.box_new(true, 0)
+    pluto_gtk.GtkSys.set_margins(gp_col, 10, -1, -1, -1)
+    pluto_gtk.GtkSys.box_append(gp_col, guard_page)
+    pluto_gtk.GtkSys.box_append(gp_col, make_label("Blocked on this page", ["dim", "small"], true, false))
+    let guard_tab = make_label("0", ["number"], false, false)
+    let gt_col = pluto_gtk.GtkSys.box_new(true, 0)
+    pluto_gtk.GtkSys.set_margins(gt_col, 10, -1, -1, -1)
+    pluto_gtk.GtkSys.box_append(gt_col, guard_tab)
+    pluto_gtk.GtkSys.box_append(gt_col, make_label("Blocked in this tab", ["dim", "small"], true, false))
+    pluto_gtk.GtkSys.box_append(g_stats, gp_col)
+    pluto_gtk.GtkSys.box_append(g_stats, gt_col)
+    pluto_gtk.GtkSys.box_append(guard_panel, g_stats)
+
+    let guard_note = make_label("", ["dim", "small"], false, true)
+    pluto_gtk.GtkSys.label_set_max_width_chars(guard_note, 34)
+    pluto_gtk.GtkSys.box_append(guard_panel, guard_note)
+    let guard_reload = make_text_button("Reload page to apply", ["reload"], TAG_GUARD_RELOAD, 0)
+    pluto_gtk.GtkSys.set_visible(guard_reload, false)
+    pluto_gtk.GtkSys.box_append(guard_panel, guard_reload)
+
+    // ── Keys (Passwords) panel ──────────────────────────────────────────
+    let keys_panel = make_panel("keys", 340)
+
+    // Offer box
+    let keys_offer = pluto_gtk.GtkSys.box_new(true, 0)
+    pluto_gtk.GtkSys.set_visible(keys_offer, false)
+    let keys_offer_title = make_label("Save this password?", ["title"], true, false)
+    let keys_offer_site = make_label("", ["dim", "small"], true, false)
+    let ko_name_p = make_field("Username", false)
+    let ko_save = make_text_button("Save", ["go"], TAG_KEYS_OFFER_SAVE, 0)
+    let ko_later = make_text_button("Not now", [], TAG_KEYS_OFFER_LATER, 0)
+    let ko_never = make_text_button("Never here", [], TAG_KEYS_OFFER_NEVER, 0)
+    pluto_gtk.GtkSys.box_append(keys_offer, keys_offer_title)
+    pluto_gtk.GtkSys.box_append(keys_offer, keys_offer_site)
+    pluto_gtk.GtkSys.box_append(keys_offer, ko_name_p.0)
+    pluto_gtk.GtkSys.box_append(keys_offer, make_actions([ko_save, ko_later, ko_never]))
+    pluto_gtk.GtkSys.box_append(keys_panel, keys_offer)
+
+    // Main keys list
+    let keys_main = pluto_gtk.GtkSys.box_new(true, 0)
+    let keys_here = pluto_gtk.GtkSys.box_new(true, 0)
+    pluto_gtk.GtkSys.box_append(keys_here, make_label("Fill in on this page", ["heading"], true, false))
+    let keys_here_list = pluto_gtk.GtkSys.box_new(true, 0)
+    pluto_gtk.GtkSys.box_append(keys_here, pluto_gtk.GtkSys.scroller_new(keys_here_list, 160))
+    pluto_gtk.GtkSys.box_append(keys_main, keys_here)
+
+    let keys_find = pluto_gtk.GtkSys.text_new(c"Search passwords", false)
+    add_classes(keys_find, ["field"])
+    pluto_gtk.GtkSys.set_margins(keys_find, 6, 6, -1, -1)
+    pluto_gtk.GtkSys.set_accessible_label(keys_find, c"Search passwords")
+    pluto_gtk.GtkSys.text_on_changed(keys_find, TAG_KEYS_FIND_CHANGED, 0)
+    pluto_gtk.GtkSys.box_append(keys_main, keys_find)
+
+    let keys_list = pluto_gtk.GtkSys.box_new(true, 0)
+    pluto_gtk.GtkSys.box_append(keys_main, pluto_gtk.GtkSys.scroller_new(keys_list, 260))
+    let keys_note = make_note("")
+    pluto_gtk.GtkSys.set_visible(keys_note, false)
+    pluto_gtk.GtkSys.box_append(keys_main, keys_note)
+    let keys_unlock_btn = make_text_button("Unlock keyring", ["reload"], TAG_KEYS_UNLOCK, 0)
+    pluto_gtk.GtkSys.set_visible(keys_unlock_btn, false)
+    pluto_gtk.GtkSys.box_append(keys_main, keys_unlock_btn)
+    let show_add = make_text_button("Add password", [], TAG_KEYS_SHOW_ADD, 0)
+    let show_imp = make_text_button("Import from a browser", [], TAG_KEYS_SHOW_IMPORT, 0)
+    pluto_gtk.GtkSys.box_append(keys_main, make_actions([show_add, show_imp]))
+    pluto_gtk.GtkSys.box_append(keys_panel, keys_main)
+
+    // Add login form
+    let keys_add = pluto_gtk.GtkSys.box_new(true, 0)
+    pluto_gtk.GtkSys.set_visible(keys_add, false)
+    pluto_gtk.GtkSys.box_append(keys_add, make_label("Add password", ["title"], true, false))
+    let ka_site_p = make_field("Website", false)
+    let ka_name_p = make_field("Username", false)
+    let ka_pass_p = make_field("Password", true)
+    let ka_gen = make_text_button("Generate a strong password", ["quiet"], TAG_KEYS_GENERATE, 0)
+    let ka_save = make_text_button("Save", ["go"], TAG_KEYS_ADD_SAVE, 0)
+    let ka_back = make_text_button("Cancel", [], TAG_KEYS_BACK, 0)
+    pluto_gtk.GtkSys.box_append(keys_add, ka_site_p.0)
+    pluto_gtk.GtkSys.box_append(keys_add, ka_name_p.0)
+    pluto_gtk.GtkSys.box_append(keys_add, ka_pass_p.0)
+    pluto_gtk.GtkSys.box_append(keys_add, ka_gen)
+    pluto_gtk.GtkSys.box_append(keys_add, make_actions([ka_save, ka_back]))
+    pluto_gtk.GtkSys.box_append(keys_panel, keys_add)
+
+    // Import CSV view
+    let keys_import = pluto_gtk.GtkSys.box_new(true, 0)
+    pluto_gtk.GtkSys.set_visible(keys_import, false)
+    pluto_gtk.GtkSys.box_append(keys_import, make_label("Import from a browser", ["title"], true, false))
+    pluto_gtk.GtkSys.box_append(keys_import, make_note("Choose a CSV file exported from Brave, Chrome, Edge, Firefox, Safari, Bitwarden, 1Password or LastPass. Nothing already saved is overwritten."))
+    let ki_choose = make_text_button("Choose file", ["go"], TAG_KEYS_CHOOSE_CSV, 0)
+    let ki_back = make_text_button("Cancel", [], TAG_KEYS_BACK, 0)
+    pluto_gtk.GtkSys.box_append(keys_import, make_actions([ki_choose, ki_back]))
+    pluto_gtk.GtkSys.box_append(keys_panel, keys_import)
+
+    // ── Downloads panel ─────────────────────────────────────────────────
+    let down_panel = make_panel("down", 340)
+    let down_list = pluto_gtk.GtkSys.box_new(true, 0)
+    let down_scroller = pluto_gtk.GtkSys.scroller_new(down_list, 420)
+    let down_nothing = make_note("Nothing downloaded since Pluto started.")
+    pluto_gtk.GtkSys.set_visible(down_scroller, false)
+    let dl_folder = make_text_button("Open folder", [], TAG_DL_OPEN_FOLDER, 0)
+    let down_clear = make_text_button("Clear list", [], TAG_DL_CLEAR, 0)
+    pluto_gtk.GtkSys.set_sensitive(down_clear, false)
+    pluto_gtk.GtkSys.box_append(down_panel, down_scroller)
+    pluto_gtk.GtkSys.box_append(down_panel, down_nothing)
+    pluto_gtk.GtkSys.box_append(down_panel, make_actions([dl_folder, down_clear]))
+
+    // ── Agents panel + card ─────────────────────────────────────────────
+    let agent_panel = make_panel("agents", 296)
+    let ag_on_p = make_switch_row("AI agents may use Pluto", TAG_AGENT_ON_SW)
+    let ag_share_p = make_switch_row("Share this tab with them", TAG_AGENT_SHARE_SW)
+    let agent_note = make_note("")
+    let agent_sites = pluto_gtk.GtkSys.box_new(true, 0)
+    pluto_gtk.GtkSys.set_visible(agent_sites, false)
+    pluto_gtk.GtkSys.box_append(agent_sites, make_label("Always allowed", ["heading"], true, false))
+    let agent_site_list = pluto_gtk.GtkSys.box_new(true, 0)
+    pluto_gtk.GtkSys.box_append(agent_sites, pluto_gtk.GtkSys.scroller_new(agent_site_list, 160))
+    let agent_resume = make_text_button("Let stopped agents continue", ["reload"], TAG_AGENT_RESUME, 0)
+    pluto_gtk.GtkSys.set_visible(agent_resume, false)
+    let agent_copy_claude = make_text_button("Copy for Claude", [], TAG_AGENT_COPY_CLAUDE, 0)
+    let agent_copy_codex = make_text_button("Copy for Codex", [], TAG_AGENT_COPY_CODEX, 0)
+    pluto_gtk.GtkSys.set_tooltip(agent_copy_claude, c"Copies a command to run once in a terminal")
+    pluto_gtk.GtkSys.set_tooltip(agent_copy_codex, c"Copies a command to run once in a terminal")
+    let agent_folder = make_text_button("Activity log and saved tasks", ["quiet"], TAG_AGENT_OPEN_FOLDER, 0)
+    pluto_gtk.GtkSys.box_append(agent_panel, ag_on_p.0)
+    pluto_gtk.GtkSys.box_append(agent_panel, ag_share_p.0)
+    pluto_gtk.GtkSys.box_append(agent_panel, agent_note)
+    pluto_gtk.GtkSys.box_append(agent_panel, agent_sites)
+    pluto_gtk.GtkSys.box_append(agent_panel, agent_resume)
+    pluto_gtk.GtkSys.box_append(agent_panel, make_actions([agent_copy_claude, agent_copy_codex]))
+    pluto_gtk.GtkSys.box_append(agent_panel, agent_folder)
+
+    // Agent live floating card
+    let agent_card = make_card()
+    let agent_card_dot = pluto_gtk.GtkSys.box_new(false, 0)
+    add_classes(agent_card_dot, ["dot"])
+    pluto_gtk.GtkSys.set_valign(agent_card_dot, pluto_gtk.ALIGN_CENTER)
+    pluto_gtk.GtkSys.set_margins(agent_card_dot, -1, -1, -1, 8)
+    let ac_words = pluto_gtk.GtkSys.box_new(true, 0)
+    pluto_gtk.GtkSys.set_valign(ac_words, pluto_gtk.ALIGN_CENTER)
+    pluto_gtk.GtkSys.set_margins(ac_words, -1, -1, -1, 8)
+    let agent_card_text = make_label("", ["strong"], true, false)
+    pluto_gtk.GtkSys.label_set_max_width_chars(agent_card_text, 64)
+    let agent_card_small = make_label("", ["dim", "small"], true, false)
+    pluto_gtk.GtkSys.label_set_max_width_chars(agent_card_small, 72)
+    pluto_gtk.GtkSys.box_append(ac_words, agent_card_text)
+    pluto_gtk.GtkSys.box_append(ac_words, agent_card_small)
+    let agent_card_yes = make_text_button("Allow", ["action", "go"], TAG_AGENT_CARD_YES, 0)
+    let agent_card_always = make_text_button("Always", ["action"], TAG_AGENT_CARD_ALWAYS, 0)
+    let agent_card_show = make_text_button("Take over", ["action"], TAG_AGENT_CARD_SHOW, 0)
+    let ac_pause_p = make_icon_button(pluto_app.icons.PAUSE, "Pause", "Pause", TAG_AGENT_CARD_PAUSE, 0)
+    add_classes(ac_pause_p.0, ["action", "square"])
+    let agent_card_no = make_text_button("Stop", ["action"], TAG_AGENT_CARD_NO, 0)
+    pluto_gtk.GtkSys.set_focus_on_click(agent_card_yes, false)
+    pluto_gtk.GtkSys.set_focus_on_click(agent_card_always, false)
+    pluto_gtk.GtkSys.set_focus_on_click(agent_card_show, false)
+    pluto_gtk.GtkSys.set_focus_on_click(ac_pause_p.0, false)
+    pluto_gtk.GtkSys.set_focus_on_click(agent_card_no, false)
+    pluto_gtk.GtkSys.box_append(agent_card, agent_card_dot)
+    pluto_gtk.GtkSys.box_append(agent_card, ac_words)
+    pluto_gtk.GtkSys.box_append(agent_card, agent_card_yes)
+    pluto_gtk.GtkSys.box_append(agent_card, agent_card_always)
+    pluto_gtk.GtkSys.box_append(agent_card, agent_card_show)
+    pluto_gtk.GtkSys.box_append(agent_card, ac_pause_p.0)
+    pluto_gtk.GtkSys.box_append(agent_card, agent_card_no)
+
+    // Update floating card
+    let update_card = make_card()
+    let update_card_text = make_label("", ["strong"], true, false)
+    pluto_gtk.GtkSys.label_set_max_width_chars(update_card_text, 60)
+    pluto_gtk.GtkSys.set_margins(update_card_text, -1, -1, -1, 8)
+    let update_card_go = make_text_button("", ["action", "go"], TAG_UPDATE_CLICK, 0)
+    let update_card_later = make_text_button("Later", ["action"], TAG_UPDATE_LATER, 0)
+    pluto_gtk.GtkSys.set_focus_on_click(update_card_go, false)
+    pluto_gtk.GtkSys.set_focus_on_click(update_card_later, false)
+    pluto_gtk.GtkSys.box_append(update_card, update_card_text)
+    pluto_gtk.GtkSys.box_append(update_card, update_card_go)
+    pluto_gtk.GtkSys.box_append(update_card, update_card_later)
+
+    // ── Find panel & Toast & Nub ────────────────────────────────────────
+    let find_panel = make_panel("find", 0)
+    pluto_gtk.GtkSys.box_set_vertical(find_panel, false)
+    pluto_gtk.GtkSys.set_halign(find_panel, pluto_gtk.ALIGN_END)
+    pluto_gtk.GtkSys.set_margins(find_panel, STRIP, -1, -1, EDGE)
+    let find_text = pluto_gtk.GtkSys.text_new(c"Find on page", false)
+    pluto_gtk.GtkSys.text_set_width_chars(find_text, 24)
+    pluto_gtk.GtkSys.set_accessible_label(find_text, c"Find on page")
+    pluto_gtk.GtkSys.text_on_changed(find_text, TAG_FIND_CHANGED, 0)
+    pluto_gtk.GtkSys.text_on_activate(find_text, TAG_FIND_NEXT, 0)
+    let find_count = make_label("", ["dim", "small"], false, false)
+    pluto_gtk.GtkSys.set_margins(find_count, -1, -1, -1, 8)
+    let f_prev = make_icon_button(pluto_app.icons.UP, "Previous match", "", TAG_FIND_PREV, 0)
+    let f_next = make_icon_button(pluto_app.icons.DOWN, "Next match", "", TAG_FIND_NEXT, 0)
+    let f_cls = make_icon_button(pluto_app.icons.CLOSE, "Close find", "", TAG_FIND_CLOSE, 0)
+    pluto_gtk.GtkSys.box_append(find_panel, find_text)
+    pluto_gtk.GtkSys.box_append(find_panel, find_count)
+    pluto_gtk.GtkSys.box_append(find_panel, f_prev.0)
+    pluto_gtk.GtkSys.box_append(find_panel, f_next.0)
+    pluto_gtk.GtkSys.box_append(find_panel, f_cls.0)
+
+    let toast = pluto_gtk.GtkSys.box_new(false, 8)
+    add_classes(toast, ["glass", "toast"])
+    pluto_gtk.GtkSys.set_halign(toast, pluto_gtk.ALIGN_CENTER)
+    pluto_gtk.GtkSys.set_valign(toast, pluto_gtk.ALIGN_END)
+    pluto_gtk.GtkSys.set_margins(toast, -1, 20, -1, -1)
+    let toast_text = make_label("", [], true, false)
+    pluto_gtk.GtkSys.label_set_max_width_chars(toast_text, 60)
+    pluto_gtk.GtkSys.box_append(toast, toast_text)
+
+    let nub = pluto_gtk.GtkSys.box_new(false, 0)
+    add_classes(nub, ["glass", "nub"])
+    pluto_gtk.GtkSys.set_halign(nub, pluto_gtk.ALIGN_CENTER)
+    pluto_gtk.GtkSys.set_valign(nub, pluto_gtk.ALIGN_START)
+    pluto_gtk.GtkSys.set_margins(nub, 5, -1, -1, -1)
+
+    let islands: Vec<u64> = [
+        tabs_island.raw(),
+        new_island.raw(),
+        nav.raw(),
+        address.raw(),
+        guard_b.0.raw(),
+        keys_b.0.raw(),
+        down_b.0.raw(),
+        agent_island.raw(),
+        win_island.raw(),
+    ]
+
+    Chrome {
+        nub,
+        bar,
+        islands,
+        tabs: tabs_btn,
+        tab_count,
+        new_tab: new_tab_p.0,
+        back: back_p.0,
+        forward: fwd_p.0,
+        reload: rel_p.0,
+        reload_icon: rel_p.1,
+        address,
+        site_icon,
+        site: site_btn,
+        site_name,
+        site_note,
+        url: url_txt,
+        progress,
+        guard: guard_p.0,
+        shield: guard_p.1,
+        badge: guard_b.1,
+        keys: keys_p.0,
+        keys_badge: keys_b.1,
+        down: down_p.0,
+        down_badge: down_b.1,
+        agent: agent_p.0,
+        agent_island,
+        minimize: min_p.0,
+        maximize: max_p.0,
+        maximize_icon: max_p.1,
+        close: cls_p.0,
+        tabs_panel,
+        tab_list,
+        show_bar: show_bar_p.1,
+        update_btn,
+        update_note,
+        default_btn,
+        agent_allow_btn,
+        suggest_panel,
+        suggest_list,
+        clear_recents,
+        guard_panel,
+        guard_host,
+        guard_site: g_site_p.1,
+        guard_all: g_all_p.1,
+        guard_page,
+        guard_tab,
+        guard_note,
+        guard_reload,
+        keys_panel,
+        keys_offer,
+        keys_offer_title,
+        keys_offer_site,
+        keys_offer_name: ko_name_p.1,
+        keys_main,
+        keys_here,
+        keys_here_list,
+        keys_find,
+        keys_list,
+        keys_note,
+        keys_unlock_btn,
+        keys_add,
+        keys_add_site: ka_site_p.1,
+        keys_add_name: ka_name_p.1,
+        keys_add_pass: ka_pass_p.1,
+        keys_import,
+        down_panel,
+        down_list,
+        down_scroller,
+        down_nothing,
+        down_clear,
+        agent_panel,
+        agent_on: ag_on_p.1,
+        agent_share: ag_share_p.1,
+        agent_note,
+        agent_sites,
+        agent_site_list,
+        agent_resume,
+        agent_copy_claude,
+        agent_copy_codex,
+        agent_card,
+        agent_card_dot,
+        agent_card_text,
+        agent_card_small,
+        agent_card_yes,
+        agent_card_always,
+        agent_card_show,
+        agent_card_pause: ac_pause_p.0,
+        agent_card_pause_icon: ac_pause_p.1,
+        agent_card_no,
+        update_card,
+        update_card_text,
+        update_card_go,
+        find_panel,
+        find_text,
+        find_count,
+        toast,
+        toast_text,
+    }
+}

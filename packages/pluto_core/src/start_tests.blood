@@ -1,0 +1,8 @@
+namespace pluto_core.start
+
+test "render_with_bytes embeds base64 webp data URI" {
+    let sample = std.bytes.of_str("RIFF\x00\x00\x00\x00WEBP")
+    let html = render_with_bytes("30%", sample)
+    assert html.contains("url(data:image/webp;base64,UklGR")
+    assert html.contains("30% center / cover")
+}

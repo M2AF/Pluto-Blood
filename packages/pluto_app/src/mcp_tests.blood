@@ -1,0 +1,25 @@
+namespace pluto_app.mcp
+
+test "client names are readable and tame" {
+    assert display_name("claude-code") == "Claude Code"
+    assert display_name("<b>evil\n") == "Bevil"
+    assert display_name("--") == "An AI agent"
+    let long = std.text.repeat("x", 500)
+    assert display_name(long).len() <= 30
+}
+
+test "tools and prompts load from assets" {
+    provide { std.sys.Host } {
+        let tools_s = build_tools_json("/src/assets")
+        assert tools_s.contains("\"snapshot\"")
+        assert tools_s.contains("\"open\"")
+        let prompts_s = build_prompts_list_json("/src/assets")
+        assert prompts_s.contains("\"research\"")
+        let bad = get_prompt_json("/src/assets", "{\"name\":\"nope\"}")
+        assert bad.is_err()
+        let missing = get_prompt_json("/src/assets", "{\"name\":\"research\"}")
+        assert missing.is_err()
+        let ok = get_prompt_json("/src/assets", "{\"name\":\"research\",\"arguments\":{\"question\":\"why?\"}}")
+        assert ok is .Ok(txt) && txt.contains("why?") && !txt.contains("{question}")
+    }
+}

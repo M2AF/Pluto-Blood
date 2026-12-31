@@ -1,0 +1,230 @@
+namespace pluto_app.agent
+
+pub const LEVEL_READ: i32 = 0
+pub const LEVEL_ACT: i32 = 1
+pub const LEVEL_DEBUG: i32 = 2
+
+pub struct AgentSiteGrant {
+    pub host: str
+    pub level: i32
+}
+
+pub struct PendingIpcCall {
+    pub fd: i32
+    pub call_id: str
+    pub session: str
+    pub client: str
+    pub tool: str
+    pub args_raw: str
+    pub tab_id: u32
+    pub js_req_id: i64
+    pub waiting_kind: str   // "", "js", "snapshot", "ask", "upload"
+    pub ask_id: u32
+    pub ask_host: str
+    pub ask_level: i32
+    pub ask_text: str
+    pub ask_note: str
+    pub ask_always: bool
+    pub ask_kind: str       // "perm", "risk", "hand", "dialog"
+}
+
+pub struct ConsoleEntry {
+    pub site: str
+    pub text: str
+}
+
+pub struct AgentState {
+    pub listen_fd: i32
+    pub listen_watch_id: u32
+    pub sock_path: str
+    pub stopped: bool
+    pub paused: bool
+    pub next_js_req: i64
+    pub next_ask_id: u32
+    pub sites: Vec<AgentSiteGrant>
+    pub denied_sessions: Set<str>
+    pub last_tab_by_session: Map<str, u32>
+    pub pending: Vec<PendingIpcCall>
+    pub active_card_text: str
+    pub active_card_note: str
+    pub active_card_who: str
+    pub active_card_kind: str // "", "doing", "perm", "risk", "hand"
+    pub active_card_tab: u32
+    pub active_card_ask_id: u32
+    pub active_card_always: bool
+    pub asked_at_ns: u64
+    pub console_log: Vec<ConsoleEntry>
+}
+
+pub fn new_agent_state() -> AgentState {
+    AgentState {
+        listen_fd: -1,
+        listen_watch_id: 0,
+        sock_path: "",
+        stopped: false,
+        paused: false,
+        next_js_req: 1,
+        next_ask_id: 1,
+        sites: [],
+        denied_sessions: Set.new(),
+        last_tab_by_session: Map.new(),
+        pending: [],
+        active_card_text: "",
+        active_card_note: "",
+        active_card_who: "",
+        active_card_kind: "",
+        active_card_tab: 0,
+        active_card_ask_id: 0,
+        active_card_always: false,
+        asked_at_ns: 0,
+        console_log: [],
+    }
+}
+
+pub fn site_level(st: AgentState, host: str) -> i32 {
+    for i in 0..st.sites.len() {
+        if st.sites[i].host == host {
+            return st.sites[i].level
+        }
+    }
+    LEVEL_READ
+}
+
+pub fn grant_site(mut st: AgentState, host: str, level: i32) {
+    for i in 0..st.sites.len() {
+        if st.sites[i].host == host {
+            if level > st.sites[i].level {
+                st.sites[i].level = level
+            }
+            return
+        }
+    }
+    st.sites.push(AgentSiteGrant { host: host.clone(), level })
+}
+
+pub fn forget_site_at(mut st: AgentState, idx: u64) {
+    if idx >= st.sites.len() {
+        return
+    }
+    let next: Vec<AgentSiteGrant> = []
+    for i in 0..st.sites.len() {
+        if i != idx {
+            next.push(AgentSiteGrant { host: st.sites[i].host.clone(), level: st.sites[i].level })
+        }
+    }
+    st.sites = next
+}
+
+pub fn fenced(site: str, body: str) -> str {
+    let mark = (std.perf.now_ns() ^ 0x9e3779b97f4a7c15) & 0xffffffff
+    let tag = std.enc.hex_str([
+        ((mark >> 24) & 255).to_u8(),
+        ((mark >> 16) & 255).to_u8(),
+        ((mark >> 8) & 255).to_u8(),
+        (mark & 255).to_u8(),
+    ])
+    "<page-${tag} site=\"${site}\">\n${body}\n</page-${tag}>"
+}
+
+pub fn tool_ok_text(text: str) -> str {
+    "{\"content\":[{\"type\":\"text\",\"text\":${std.json.encode(text)}}]}"
+}
+
+pub fn load_sites(mut st: AgentState, data_dir: str) needs { std.sys.Fs } {
+    let path = std.path.join(std.path.join(data_dir, "Agents"), "sites.json")
+    let raw = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => return
+        std.Malformed { .. } => return
+    }
+    let c = std.json.Cursor.new(std.bytes.of_str(raw))
+    let go = true
+    while go {
+        let f = c.next_field() catch { std.json.Bad { .. } => .None }
+        let .Some(fld) = f else {
+            go = false
+            continue
+        }
+        let host = fld.key_str() catch { std.json.Bad { .. } => "" }
+        let lvl_s = fld.value.as_str() catch { std.json.Bad { .. } => "" }
+        if !host.is_empty() {
+            let lvl = if lvl_s == "debug" { LEVEL_DEBUG } else if lvl_s == "act" { LEVEL_ACT } else { LEVEL_READ }
+            grant_site(mut st, host, lvl)
+        }
+    }
+}
+
+pub fn save_sites(st: AgentState, data_dir: str) needs { std.sys.Fs } {
+    let dir = std.path.join(data_dir, "Agents")
+    let _ = try std.sys.Fs.make_dir_all(dir)
+    let path = std.path.join(dir, "sites.json")
+    let out = std.bytes.Bytes.new()
+    out.push_str("{")
+    for i in 0..st.sites.len() {
+        if i > 0 { out.push_str(",") }
+        let s = st.sites[i]
+        let lvl_s = if s.level >= LEVEL_DEBUG { "debug" } else if s.level >= LEVEL_ACT { "act" } else { "read" }
+        out.push_str(std.json.encode(s.host))
+        out.push_str(":")
+        out.push_str(std.json.encode(lvl_s))
+    }
+    out.push_str("}")
+    let _ = try std.sys.Fs.write_atomic(path, out.view_of())
+}
+
+pub fn tool_ok_image(b64_img: str, caption: str) -> str {
+    "{\"content\":[{\"type\":\"text\",\"text\":${std.json.encode(caption)}},{\"type\":\"image\",\"data\":${std.json.encode(b64_img)},\"mimeType\":\"image/jpeg\"}]}"
+}
+
+pub fn tool_err(text: str) -> str {
+    "{\"content\":[{\"type\":\"text\",\"text\":${std.json.encode(text)}}],\"isError\":true}"
+}
+
+/// Risky action keyword detection across 6 languages (EN, ES, FR, DE, PT, IT) matching upstream Pluto.
+pub fn is_risky_label(label: str) -> bool {
+    let low = std.text.ascii_lower_str(label)
+    let words = [
+        "buy", "purchase", "order", "pay", "checkout", "confirm", "submit", "send", "delete", "remove",
+        "transfer", "withdraw", "sign", "approve", "agree", "accept", "publish", "post", "upload",
+        "comprar", "pagar", "enviar", "eliminar", "confirmar",
+        "acheter", "payer", "envoyer", "supprimer", "confirmer",
+        "kaufen", "bezahlen", "senden", "löschen", "bestätigen",
+        "acquistare", "pagare", "inviare", "elimina",
+    ]
+    for i in 0..words.len() {
+        if low.contains(words[i]) {
+            return true
+        }
+    }
+    false
+}
+
+pub fn append_audit_log(data_dir: str, line: str) needs { std.sys.Fs } {
+    let dir = std.path.join(data_dir, "Agents")
+    let _ = try std.sys.Fs.make_dir_all(dir)
+    let path = std.path.join(dir, "log.txt")
+    let prev = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => ""
+        std.Malformed { .. } => ""
+    }
+    let next = "${prev}${line}\n"
+    let _ = try std.sys.write_text(path, next)
+}
+
+pub fn load_agent_page_script(assets_ui_dir: str) -> str needs { std.sys.Fs } {
+    let p1 = std.sys.Fs.read_text(std.path.join(assets_ui_dir, "linux-page.js")) catch {
+        std.sys.IoError { .. } => "{}"
+        std.Malformed { .. } => "{}"
+    }
+    let p2 = std.sys.Fs.read_text(std.path.join(assets_ui_dir, "agent-page.js")) catch {
+        std.sys.IoError { .. } => "{}"
+        std.Malformed { .. } => "{}"
+    }
+    "globalThis.pluto ??= Object.setPrototypeOf(\n${p1},\n${p2}\n);\n"
+}
+
+pub fn load_console_script(assets_ui_dir: str) -> str needs { std.sys.Fs } {
+    std.sys.Fs.read_text(std.path.join(assets_ui_dir, "linux-console.js")) catch {
+        std.sys.IoError { .. } => ""
+        std.Malformed { .. } => ""
+    }
+}

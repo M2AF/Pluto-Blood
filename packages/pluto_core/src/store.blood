@@ -1,0 +1,178 @@
+namespace pluto_core.store
+
+pub const MAX_RECENTS: u64 = 300
+
+pub struct Settings {
+    pub magic_guard_enabled: bool
+    pub site_exceptions: Set<str>
+    pub search_url: str
+    pub always_show_bar: bool
+    pub sleep_after_minutes: f64
+    pub discard_after_minutes: f64
+    pub check_for_updates: bool
+    pub allow_agents: bool
+    pub agents_ask_in_app: bool
+}
+
+pub fn default_settings() -> Settings {
+    Settings {
+        magic_guard_enabled: true,
+        site_exceptions: Set.new(),
+        search_url: pluto_core.address.DEFAULT_SEARCH.clone(),
+        always_show_bar: false,
+        sleep_after_minutes: 5.0,
+        discard_after_minutes: 60.0,
+        check_for_updates: true,
+        allow_agents: false,
+        agents_ask_in_app: false,
+    }
+}
+
+@derive(std.Eq, std.Json)
+pub struct Recent {
+    pub url: str
+    pub title: str
+}
+
+pub fn encode_settings(s: Settings) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\n")
+    out.push_str("  \"magicGuardEnabled\": ")
+    out.push_str(if s.magic_guard_enabled { "true" } else { "false" })
+    out.push_str(",\n  \"siteExceptions\": [")
+    let sites = s.site_exceptions.items_view().to_vec()
+    sites.sort()
+    for i in 0..sites.len() {
+        if i > 0 {
+            out.push_str(", ")
+        }
+        out.push_str(std.json.encode(sites[i]))
+    }
+    out.push_str("],\n  \"searchUrl\": ")
+    out.push_str(std.json.encode(s.search_url))
+    out.push_str(",\n  \"alwaysShowBar\": ")
+    out.push_str(if s.always_show_bar { "true" } else { "false" })
+    out.push_str(",\n  \"sleepAfterMinutes\": ")
+    out.push_str(std.json.encode(s.sleep_after_minutes))
+    out.push_str(",\n  \"discardAfterMinutes\": ")
+    out.push_str(std.json.encode(s.discard_after_minutes))
+    out.push_str(",\n  \"checkForUpdates\": ")
+    out.push_str(if s.check_for_updates { "true" } else { "false" })
+    out.push_str(",\n  \"allowAgents\": ")
+    out.push_str(if s.allow_agents { "true" } else { "false" })
+    out.push_str(",\n  \"agentsAskInApp\": ")
+    out.push_str(if s.agents_ask_in_app { "true" } else { "false" })
+    out.push_str("\n}\n")
+    out.to_str() ?? "{}"
+}
+
+pub fn decode_settings(raw: str) -> Settings {
+    let s = default_settings()
+    let c = std.json.Cursor.new(std.bytes.of_str(raw))
+    if (c.opt_bool("magicGuardEnabled") ?? .None) is .Some(v) {
+        s.magic_guard_enabled = v
+    }
+    if (c.opt_field("siteExceptions") ?? .None) is .Some(arr) {
+        let mut_arr = arr
+        let go = true
+        while go {
+            let next = mut_arr.next_elem() catch { std.json.Bad { .. } => .None }
+            if next is .Some(elem) {
+                let host = elem.as_str() catch { std.json.Bad { .. } => "" }
+                if !host.is_empty() {
+                    let _ = s.site_exceptions.insert(move host)
+                }
+            } else {
+                go = false
+            }
+        }
+    }
+    if (c.opt_str("searchUrl") ?? .None) is .Some(v) {
+        s.search_url = v
+    }
+    if (c.opt_bool("alwaysShowBar") ?? .None) is .Some(v) {
+        s.always_show_bar = v
+    }
+    if (c.opt_f64("sleepAfterMinutes") ?? .None) is .Some(v) {
+        s.sleep_after_minutes = v
+    }
+    if (c.opt_f64("discardAfterMinutes") ?? .None) is .Some(v) {
+        s.discard_after_minutes = v
+    }
+    if (c.opt_bool("checkForUpdates") ?? .None) is .Some(v) {
+        s.check_for_updates = v
+    }
+    if (c.opt_bool("allowAgents") ?? .None) is .Some(v) {
+        s.allow_agents = v
+    }
+    if (c.opt_bool("agentsAskInApp") ?? .None) is .Some(v) {
+        s.agents_ask_in_app = v
+    }
+    if !s.search_url.starts_with("https://") || !s.search_url.contains("%s") {
+        s.search_url = pluto_core.address.DEFAULT_SEARCH.clone()
+    }
+    s
+}
+
+pub struct Store {
+    pub dir: str
+}
+
+pub fn new_store(dir: str) -> Store needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(dir)?
+    Store { dir: dir.clone() }
+}
+
+pub fn load_settings(st: Store) -> Settings needs { std.sys.Fs } {
+    let path = std.path.join(st.dir, "settings.json")
+    let raw = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => return default_settings()
+        std.Malformed { .. } => return default_settings()
+    }
+    decode_settings(raw)
+}
+
+pub fn save_settings(st: Store, s: Settings) needs { std.sys.Fs } {
+    let path = std.path.join(st.dir, "settings.json")
+    let text = encode_settings(s)
+    let _ = try std.sys.Fs.write_atomic(path, std.bytes.of_str(text))
+}
+
+pub fn load_recents(st: Store) -> Vec<Recent> needs { std.sys.Fs } {
+    let path = std.path.join(st.dir, "recents.json")
+    let raw = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => return []
+        std.Malformed { .. } => return []
+    }
+    std.json.decode<Vec<Recent>>(raw) catch { std.json.Bad { .. } => [] }
+}
+
+pub fn save_recents(st: Store, recents: Vec<Recent>) needs { std.sys.Fs } {
+    let path = std.path.join(st.dir, "recents.json")
+    let encoded = std.json.encode(recents)
+    let text = std.json.format_pretty(encoded) ?? encoded
+    let _ = try std.sys.Fs.write_atomic(path, std.bytes.of_str(text))
+}
+
+/// Move `url` to the front. A blank title never replaces a known one.
+pub fn remember(mut recents: Vec<Recent>, url: str, title: str) {
+    let old_title = ""
+    let next: Vec<Recent> = []
+    for i in 0..recents.len() {
+        let item = recents[i]
+        if item.url == url {
+            if old_title.is_empty() {
+                old_title = item.title.clone()
+            }
+        } else {
+            next.push(Recent { url: item.url.clone(), title: item.title.clone() })
+        }
+    }
+    let kept_title = if title.is_empty() { old_title } else { title.clone() }
+    let out: Vec<Recent> = [Recent { url: url.clone(), title: kept_title }]
+    let limit = if next.len() + 1 > MAX_RECENTS { MAX_RECENTS - 1 } else { next.len() }
+    for i in 0..limit {
+        out.push(Recent { url: next[i].url.clone(), title: next[i].title.clone() })
+    }
+    recents = out
+}

@@ -1,0 +1,11 @@
+# Build outputs & caches
+dist/
+target/
+.blood-cache/
+*.deb
+*.tar.gz
+*.log
+__pycache__/
+*.pyc
+rust/target/
+rust/node_modules/

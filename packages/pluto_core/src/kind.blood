@@ -1,0 +1,33 @@
+namespace pluto_core.kind
+
+pub fn of(dest: str, mode: str, accept: str, is_page_itself: bool) -> Vec<str> {
+    match dest {
+        "document" => ["document"]
+        "iframe" | "frame" | "embed" | "object" => ["subdocument"]
+        "script" | "worker" | "sharedworker" | "serviceworker" => ["script"]
+        "style" => ["stylesheet"]
+        "image" => ["image"]
+        "font" => ["font"]
+        "audio" | "video" | "track" => ["media"]
+        "report" => ["csp_report"]
+        "empty" => {
+            if mode == "no-cors" {
+                ["xmlhttprequest", "ping"]
+            } else {
+                ["xmlhttprequest"]
+            }
+        }
+        "" => {
+            if accept.starts_with("text/html") {
+                if is_page_itself { ["document"] } else { ["subdocument"] }
+            } else if accept.starts_with("text/css") {
+                ["stylesheet"]
+            } else if accept.starts_with("image/") {
+                ["image"]
+            } else {
+                ["script", "xmlhttprequest"]
+            }
+        }
+        _ => ["other"]
+    }
+}
