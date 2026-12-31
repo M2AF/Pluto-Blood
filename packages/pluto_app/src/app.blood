@@ -1548,6 +1548,7 @@ fn draw_keys(mut app: App) needs { pluto_gtk.GtkSys } {
 
     // Error / empty / unlock note
     pluto_gtk.GtkSys.set_visible(app.ui.keys_find, !app.logins_infos.is_empty())
+    pluto_gtk.GtkSys.set_visible(app.ui.keys_export_btn, !app.logins_infos.is_empty())
     let note_txt = if !app.logins_error.is_empty() {
         app.logins_error.clone()
     } else if app.logins_infos.is_empty() {
@@ -1632,6 +1633,16 @@ fn request_secret_action(mut app: App, kind: i32, login_id: u32) needs { std.sys
 }
 
 fn run_secret_action(mut app: App, kind: i32, login_id: u32) needs { pluto_gtk.GtkSys } {
+    if kind == 3 {
+        pluto_gtk.GtkSys.file_dialog_save(
+            app.window,
+            c"Export passwords",
+            c"pluto-passwords.csv",
+            c"*.csv",
+            pluto_app.chrome.TAG_KEYS_EXPORT_CHOSEN,
+        )
+        return
+    }
     match vault_read(app) {
         .Ok(logins) => {
             if pluto_core.vault.get_login(logins, login_id) is .Some(l) {
@@ -2786,6 +2797,28 @@ pub fn handle_action(mut app: App, tag: u64, a0: i64, a1: i64, text: str, ipc_cb
         if a0 == 1 && !app.last_csv_path.is_empty() {
             let _ = try std.sys.Fs.remove(app.last_csv_path)
             app.last_csv_path = ""
+        }
+    } else if tag == pluto_app.chrome.TAG_KEYS_EXPORT {
+        request_secret_action(mut app, 3, 0)
+    } else if tag == pluto_app.chrome.TAG_KEYS_EXPORT_CHOSEN {
+        if a0 == 1 && !text.is_empty() {
+            match vault_read(app) {
+                .Ok(logins) => {
+                    let count = logins.items.len()
+                    let csv = pluto_core.vault.export_csv(logins)
+                    let bytes = std.bytes.of_str(csv)
+                    let ok: bool = provide { std.mem.Arena } {
+                        pluto_gtk.GtkSys.write_private_file(pluto_gtk.cstr(text), bytes, bytes.len())
+                    }
+                    if ok {
+                        set_panel(mut app, pluto_app.chrome.PANEL_NONE)
+                        show_toast(mut app, "Exported ${count} passwords to ${text}.")
+                    } else {
+                        show_toast(mut app, "Could not save exported passwords.")
+                    }
+                }
+                .Err(e) => show_toast(mut app, e.1)
+            }
         }
     } else if tag == pluto_app.chrome.TAG_KEYS_OFFER_SAVE {
         if active_tab_idx(app) is .Some(i) {

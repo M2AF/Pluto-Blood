@@ -145,6 +145,8 @@ pub extern service GtkSys {
     fn alert_say(win: std.ffi.MutPtr<u8>, title: std.ffi.CStr, detail: std.ffi.CStr) = "pluto_gtk_alert_say"
     fn alert_ask(win: std.ffi.MutPtr<u8>, title: std.ffi.CStr, detail: std.ffi.CStr, cancel_lbl: std.ffi.CStr, yes_lbl: std.ffi.CStr, tag: u64, a0: i64) = "pluto_gtk_alert_ask"
     fn file_dialog_open(win: std.ffi.MutPtr<u8>, title: std.ffi.CStr, pattern: std.ffi.CStr, tag: u64) = "pluto_gtk_file_dialog_open"
+    fn file_dialog_save(win: std.ffi.MutPtr<u8>, title: std.ffi.CStr, initial_name: std.ffi.CStr, pattern: std.ffi.CStr, tag: u64) = "pluto_gtk_file_dialog_save"
+    fn write_private_file(path: std.ffi.CStr, @ptr data: [u8], len: u64) -> bool = "pluto_gtk_write_private_file"
     fn open_path(win: std.ffi.MutPtr<u8>, path: std.ffi.CStr) = "pluto_gtk_open_path"
     fn show_in_folder(win: std.ffi.MutPtr<u8>, path: std.ffi.CStr) = "pluto_gtk_show_in_folder"
     fn clipboard_set(text: std.ffi.CStr) = "pluto_gtk_clipboard_set"

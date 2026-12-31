@@ -98,6 +98,8 @@ pub const TAG_TIMER_UPDATE_DAILY: u64 = 94
 pub const TAG_UPDATE_INSTALL_DONE: u64 = 95 // a0 = exit_code
 pub const TAG_UPDATE_RESTART_ANS: u64 = 96  // a0 = btn_idx
 pub const TAG_KEYS_DELETE_ANS: u64 = 97     // a0 = btn_idx, a1 = login_id
+pub const TAG_KEYS_EXPORT: u64 = 98
+pub const TAG_KEYS_EXPORT_CHOSEN: u64 = 99  // a0 = ok, text = path
 
 // Key controller tags
 pub const KEY_TAG_WINDOW: u64 = 1
@@ -182,6 +184,7 @@ pub struct Chrome {
     pub keys_list: std.ffi.MutPtr<u8>
     pub keys_note: std.ffi.MutPtr<u8>
     pub keys_unlock_btn: std.ffi.MutPtr<u8>
+    pub keys_export_btn: std.ffi.MutPtr<u8>
     pub keys_add: std.ffi.MutPtr<u8>
     pub keys_add_site: std.ffi.MutPtr<u8>
     pub keys_add_name: std.ffi.MutPtr<u8>
@@ -598,7 +601,10 @@ pub fn build_chrome(assets_ui_dir: str) -> Chrome needs { pluto_gtk.GtkSys } {
     pluto_gtk.GtkSys.box_append(keys_main, keys_unlock_btn)
     let show_add = make_text_button("Add password", [], TAG_KEYS_SHOW_ADD, 0)
     let show_imp = make_text_button("Import from a browser", [], TAG_KEYS_SHOW_IMPORT, 0)
+    let keys_export_btn = make_text_button("Export passwords (CSV)", ["quiet"], TAG_KEYS_EXPORT, 0)
+    pluto_gtk.GtkSys.set_visible(keys_export_btn, false)
     pluto_gtk.GtkSys.box_append(keys_main, make_actions([show_add, show_imp]))
+    pluto_gtk.GtkSys.box_append(keys_main, keys_export_btn)
     pluto_gtk.GtkSys.box_append(keys_panel, keys_main)
 
     // Add login form
@@ -822,6 +828,7 @@ pub fn build_chrome(assets_ui_dir: str) -> Chrome needs { pluto_gtk.GtkSys } {
         keys_list,
         keys_note,
         keys_unlock_btn,
+        keys_export_btn,
         keys_add,
         keys_add_site: ka_site_p.1,
         keys_add_name: ka_name_p.1,

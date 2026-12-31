@@ -387,3 +387,56 @@ pub fn parse_export(bytes: [u8]) -> (Vec<Row>, u64) fails { ExportError } {
     }
     (out, skipped)
 }
+
+fn csv_escape(field: str) -> str {
+    let needs_quote = false
+    for i in 0..field.len() {
+        let b = field.byte(i)
+        if b == ',' || b == '"' || b == '\n' || b == '\r' {
+            needs_quote = true
+            break
+        }
+    }
+    if !needs_quote {
+        return field.clone()
+    }
+    let out = std.bytes.Bytes.with_capacity(field.len() + 4)
+    out.push_byte('"')
+    for i in 0..field.len() {
+        let b = field.byte(i)
+        if b == '"' {
+            out.push_byte('"')
+            out.push_byte('"')
+        } else {
+            out.push_byte(b)
+        }
+    }
+    out.push_byte('"')
+    out.to_str() ?? field.clone()
+}
+
+fn short_name(site_url: str) -> str {
+    let h = pluto_core.guard.site_host(site_url) ?? ""
+    if !h.is_empty() { h } else { site_url.clone() }
+}
+
+/// Export saved logins in RFC 4180 CSV format compatible with Chrome, Brave,
+/// Edge, Firefox, Safari, Bitwarden, 1Password, and Pluto import.
+pub fn export_csv(logins: Logins) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("name,url,username,password,note\n")
+    for i in 0..logins.items.len() {
+        let it = logins.items[i]
+        out.push_str(csv_escape(short_name(it.site)))
+        out.push_byte(',')
+        out.push_str(csv_escape(it.site))
+        out.push_byte(',')
+        out.push_str(csv_escape(it.username))
+        out.push_byte(',')
+        out.push_str(csv_escape(it.password))
+        out.push_byte(',')
+        out.push_str(csv_escape(it.note))
+        out.push_byte('\n')
+    }
+    out.to_str() ?? "name,url,username,password,note\n"
+}

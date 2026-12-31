@@ -3,6 +3,7 @@
 #include <string.h>
 #include <math.h>
 #include <unistd.h>
+#include <fcntl.h>
 
 /* ── Blood callback table ──────────────────────────────────────────────── */
 
@@ -788,6 +789,60 @@ void pluto_gtk_file_dialog_open(void *win, const char *title, const char *patter
     TimerData *td = (TimerData *)malloc(sizeof(TimerData));
     td->tag = tag; td->a0 = 0; td->repeat = false;
     gtk_file_dialog_open(dlg, GTK_WINDOW(win), NULL, on_file_dialog_done, td);
+}
+
+static void on_file_save_done(GObject *src, GAsyncResult *res, gpointer ud) {
+    TimerData *td = (TimerData *)ud;
+    GError *err = NULL;
+    GFile *file = gtk_file_dialog_save_finish(GTK_FILE_DIALOG(src), res, &err);
+    if (file) {
+        char *path = g_file_get_path(file);
+        if (g_cb_action) g_cb_action(g_app_ctx, td->tag, 1, td->a0, path ? path : "");
+        g_free(path);
+        g_object_unref(file);
+    } else {
+        if (err) g_error_free(err);
+        if (g_cb_action) g_cb_action(g_app_ctx, td->tag, 0, td->a0, "");
+    }
+    free(td);
+}
+
+void pluto_gtk_file_dialog_save(void *win, const char *title, const char *initial_name,
+                                const char *pattern, uint64_t tag) {
+    GtkFileDialog *dlg = gtk_file_dialog_new();
+    gtk_file_dialog_set_title(dlg, title);
+    if (initial_name && initial_name[0]) {
+        gtk_file_dialog_set_initial_name(dlg, initial_name);
+    }
+    if (pattern && pattern[0]) {
+        GtkFileFilter *f = gtk_file_filter_new();
+        gtk_file_filter_add_pattern(f, pattern);
+        gtk_file_filter_set_name(f, pattern);
+        GListStore *store = g_list_store_new(GTK_TYPE_FILE_FILTER);
+        g_list_store_append(store, f);
+        gtk_file_dialog_set_filters(dlg, G_LIST_MODEL(store));
+        g_object_unref(f);
+        g_object_unref(store);
+    }
+    TimerData *td = (TimerData *)malloc(sizeof(TimerData));
+    td->tag = tag; td->a0 = 0; td->repeat = false;
+    gtk_file_dialog_save(dlg, GTK_WINDOW(win), NULL, on_file_save_done, td);
+    g_object_unref(dlg);
+}
+
+bool pluto_gtk_write_private_file(const char *path, const uint8_t *data, uint64_t len) {
+    int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    if (fd < 0) return false;
+    uint64_t done = 0;
+    while (done < len) {
+        ssize_t n = write(fd, data + done, (size_t)(len - done));
+        if (n <= 0) {
+            close(fd);
+            return false;
+        }
+        done += (uint64_t)n;
+    }
+    return close(fd) == 0;
 }
 
 void pluto_gtk_open_path(void *win, const char *path) {

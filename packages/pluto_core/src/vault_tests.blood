@@ -61,3 +61,20 @@ test "logins only fit their own site" {
     assert !fits(p, "router", "https://router/")
     assert site(" example.com/login ") == "https://example.com"
 }
+
+test "exports RFC 4180 CSV that round-trips cleanly" {
+    let l = empty_logins()
+    save(mut l, "https://a.example.com", "ada", "p,\"w\n1")
+    save(mut l, "http://localhost:3000", "bob", "simple123")
+    let csv = export_csv(l)
+    assert csv.starts_with("name,url,username,password,note\n")
+    let parsed = parse_export(std.bytes.of_str(csv))?
+    assert parsed.1 == 0
+    assert parsed.0.len() == 2
+    assert parsed.0[0].site == "https://a.example.com"
+    assert parsed.0[0].username == "ada"
+    assert parsed.0[0].password == "p,\"w\n1"
+    assert parsed.0[1].site == "http://localhost:3000"
+    assert parsed.0[1].username == "bob"
+    assert parsed.0[1].password == "simple123"
+}
