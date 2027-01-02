@@ -9,3 +9,4 @@ __pycache__/
 *.pyc
 rust/target/
 rust/node_modules/
+packages/pluto_win/vendor/webview2/

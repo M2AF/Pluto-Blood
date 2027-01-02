@@ -1,0 +1,296 @@
+namespace pluto_win_app
+
+extern service WinCbs {
+    @c_symbol("pluto_win_cb_ui_msg") fn ui_msg() -> std.ffi.CFn<fn(u64, Option<std.ffi.CStr>) -> ()>
+    @c_symbol("pluto_win_cb_web") fn web() -> std.ffi.CFn<fn(u64, u32, i32, i64, i64, Option<std.ffi.CStr>) -> i64>
+    @c_symbol("pluto_win_cb_guard") fn guard() -> std.ffi.CFn<fn(u64, u32, Option<std.ffi.CStr>, Option<std.ffi.CStr>, Option<std.ffi.CStr>) -> i32>
+    @c_symbol("pluto_win_cb_asset") fn asset() -> std.ffi.CFn<fn(u64, Option<std.ffi.CStr>, std.ffi.MutPtr<u8>, u64, std.ffi.MutPtr<u8>, u64) -> u64>
+    @c_symbol("pluto_win_cb_timer") fn timer() -> std.ffi.CFn<fn(u64, u32) -> ()>
+    @c_symbol("pluto_win_cb_wake") fn wake() -> std.ffi.CFn<fn(u64, u32) -> ()>
+    @c_symbol("pluto_win_cb_http_prog") fn http_prog() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>
+    @c_symbol("pluto_win_cb_http_done") fn http_done() -> std.ffi.CFn<fn(u64, u64, i32, Option<std.ffi.Ptr<u8>>, u64, Option<std.ffi.CStr>) -> ()>
+    @c_symbol("pluto_win_cb_hello") fn hello() -> std.ffi.CFn<fn(u64, i32) -> ()>
+    @c_symbol("pluto_win_cb_handoff") fn handoff() -> std.ffi.CFn<fn(u64, Option<std.ffi.CStr>) -> ()>
+}
+
+struct Holder {
+    app: Option<pluto_win_app.app.App>
+    restart_exe: str
+}
+
+@c_fn("pluto_win_cb_ui_msg")
+pub fn on_ui_msg(ctx: u64, json_c: Option<std.ffi.CStr>) {
+    provide { std.sys.Host, pluto_win.WinSys } {
+        let json = pluto_win.cstr_opt_to_str(json_c)
+        let _ = std.hot.try_with_box_mut<Holder, ()>(ctx) { mut h =>
+            let taken = std.mem.replace(mut h.app, .None)
+            if move taken is .Some(a_in) {
+                let app = a_in
+                pluto_win_app.app.handle_ui_msg(mut app, json)
+                if app.want_restart {
+                    h.restart_exe = app.self_exe.clone()
+                }
+                h.app = .Some(move app)
+            }
+        }
+    }
+}
+
+@c_fn("pluto_win_cb_web")
+pub fn on_web(ctx: u64, tab_id: u32, kind: i32, a0: i64, a1: i64, text_c: Option<std.ffi.CStr>) -> i64 {
+    provide { std.sys.Host, pluto_win.WinSys } {
+        let text = pluto_win.cstr_opt_to_str(text_c)
+        std.hot.try_with_box_mut<Holder, i64>(ctx) { mut h =>
+            let taken = std.mem.replace(mut h.app, .None)
+            match move taken {
+                .Some(a_in) => {
+                    let app = a_in
+                    let r = pluto_win_app.app.handle_web(mut app, tab_id, kind, a0, a1, text)
+                    if app.want_restart {
+                        h.restart_exe = app.self_exe.clone()
+                    }
+                    h.app = .Some(move app)
+                    r
+                }
+                .None => 0
+            }
+        } ?? 0
+    }
+}
+
+@c_fn("pluto_win_cb_guard")
+pub fn on_guard(
+    ctx: u64,
+    tab_id: u32,
+    url_c: Option<std.ffi.CStr>,
+    ref_c: Option<std.ffi.CStr>,
+    kind_c: Option<std.ffi.CStr>,
+) -> i32 {
+    provide { std.sys.Host, pluto_win.WinSys } {
+        let url = pluto_win.cstr_opt_to_str(url_c)
+        let referrer = pluto_win.cstr_opt_to_str(ref_c)
+        let kind = pluto_win.cstr_opt_to_str(kind_c)
+        std.hot.try_with_box_mut<Holder, i32>(ctx) { mut h =>
+            let taken = std.mem.replace(mut h.app, .None)
+            match move taken {
+                .Some(a_in) => {
+                    let app = a_in
+                    let blocked = pluto_win_app.app.handle_guard_check(mut app, tab_id, url, referrer, kind)
+                    h.app = .Some(move app)
+                    if blocked { 1 } else { 0 }
+                }
+                .None => 0
+            }
+        } ?? 0
+    }
+}
+
+@c_fn("pluto_win_cb_asset")
+pub fn on_asset(
+    ctx: u64,
+    path_c: Option<std.ffi.CStr>,
+    out_buf: std.ffi.MutPtr<u8>,
+    cap: u64,
+    mime_buf: std.ffi.MutPtr<u8>,
+    mime_cap: u64,
+) -> u64 {
+    provide { std.sys.Host, pluto_win.WinSys } {
+        let path = pluto_win.cstr_opt_to_str(path_c)
+        std.hot.try_with_box_mut<Holder, u64>(ctx) { mut h =>
+            let taken = std.mem.replace(mut h.app, .None)
+            match move taken {
+                .Some(a_in) => {
+                    let app = a_in
+                    let res = pluto_win_app.app.serve_asset(mut app, path)
+                    h.app = .Some(move app)
+                    let data = res.0
+                    let mime = res.1
+                    if data.len() == 0 || mime.is_empty() {
+                        0
+                    } else {
+                        let mb = std.bytes.of_str(mime)
+                        let _ = pluto_win.WinSys.copy_to_raw(mime_buf, mime_cap - 1, mb, mb.len())
+                        pluto_win.WinSys.copy_to_raw(out_buf, cap, data.view_of(), data.len())
+                    }
+                }
+                .None => 0
+            }
+        } ?? 0
+    }
+}
+
+@c_fn("pluto_win_cb_timer")
+pub fn on_timer(ctx: u64, timer_id: u32) {
+    provide { std.sys.Host, pluto_win.WinSys } {
+        let _ = std.hot.try_with_box_mut<Holder, ()>(ctx) { mut h =>
+            let taken = std.mem.replace(mut h.app, .None)
+            if move taken is .Some(a_in) {
+                let app = a_in
+                pluto_win_app.app.handle_timer(mut app, timer_id)
+                h.app = .Some(move app)
+            }
+        }
+    }
+}
+
+@c_fn("pluto_win_cb_wake")
+pub fn on_wake(ctx: u64, kind: u32) {
+    provide { std.sys.Host, pluto_win.WinSys } {
+        let _ = std.hot.try_with_box_mut<Holder, ()>(ctx) { mut h =>
+            let taken = std.mem.replace(mut h.app, .None)
+            if move taken is .Some(a_in) {
+                let app = a_in
+                pluto_win_app.app.handle_wake(mut app, kind)
+                if app.want_restart {
+                    h.restart_exe = app.self_exe.clone()
+                }
+                h.app = .Some(move app)
+            }
+        }
+    }
+}
+
+@c_fn("pluto_win_cb_http_prog")
+pub fn on_http_prog(ctx: u64, req_id: u64, got: u64) {
+    provide { std.sys.Host, pluto_win.WinSys } {
+        let _ = std.hot.try_with_box_mut<Holder, ()>(ctx) { mut h =>
+            let taken = std.mem.replace(mut h.app, .None)
+            if move taken is .Some(a_in) {
+                let app = a_in
+                pluto_win_app.app.handle_http_prog(mut app, req_id, got)
+                h.app = .Some(move app)
+            }
+        }
+    }
+}
+
+@c_fn("pluto_win_cb_http_done")
+pub fn on_http_done(
+    ctx: u64,
+    req_id: u64,
+    status: i32,
+    data_ptr: Option<std.ffi.Ptr<u8>>,
+    data_len: u64,
+    err_c: Option<std.ffi.CStr>,
+) {
+    provide { std.sys.Host, pluto_win.WinSys } {
+        let err = pluto_win.cstr_opt_to_str(err_c)
+        let buf = std.bytes.Bytes.zeroed(data_len)
+        if data_ptr is .Some(p) && data_len > 0 {
+            pluto_win.WinSys.copy_from_raw(p, mut buf.slice_mut(0, data_len), data_len)
+        }
+        let _ = std.hot.try_with_box_mut<Holder, ()>(ctx) { mut h =>
+            let taken = std.mem.replace(mut h.app, .None)
+            if move taken is .Some(a_in) {
+                let app = a_in
+                pluto_win_app.app.handle_http_done(mut app, req_id, status, buf.view_of(), err)
+                h.app = .Some(move app)
+            }
+        }
+    }
+}
+
+@c_fn("pluto_win_cb_hello")
+pub fn on_hello(ctx: u64, ok: i32) {
+    provide { std.sys.Host, pluto_win.WinSys } {
+        let _ = std.hot.try_with_box_mut<Holder, ()>(ctx) { mut h =>
+            let taken = std.mem.replace(mut h.app, .None)
+            if move taken is .Some(a_in) {
+                let app = a_in
+                pluto_win_app.app.handle_hello(mut app, ok != 0)
+                h.app = .Some(move app)
+            }
+        }
+    }
+}
+
+@c_fn("pluto_win_cb_handoff")
+pub fn on_handoff(ctx: u64, url_c: Option<std.ffi.CStr>) {
+    provide { std.sys.Host, pluto_win.WinSys } {
+        let url = pluto_win.cstr_opt_to_str(url_c)
+        let _ = std.hot.try_with_box_mut<Holder, ()>(ctx) { mut h =>
+            let taken = std.mem.replace(mut h.app, .None)
+            if move taken is .Some(a_in) {
+                let app = a_in
+                pluto_win_app.app.handle_handoff(mut app, url)
+                h.app = .Some(move app)
+            }
+        }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, pluto_win.WinSys, WinCbs } {
+        let args = std.os.args()
+        let first_url = ""
+        if args.len() > 0 {
+            first_url = pluto_win_app.app.address_from_arg(args[0])
+        }
+        let data_dir = pluto_win_app.app.resolve_data_dir()
+        let cls = pluto_win_app.app.instance_name(data_dir)
+        let claimed: bool = provide { std.mem.Arena } {
+            pluto_win.WinSys.sys_claim_or_handoff(pluto_win.cstr(cls), pluto_win.cstr(first_url))
+        }
+        if !claimed {
+            return 0
+        }
+
+        let app_res = try pluto_win_app.app.create_app(data_dir, first_url)
+        let .Ok(app) = move app_res else {
+            provide { std.mem.Arena } {
+                pluto_win.WinSys.sys_alert(c"Pluto", c"Pluto could not start.")
+            }
+            return 1
+        }
+
+        let holder = Holder { app: .Some(move app), restart_exe: "" }
+        let ctx = std.hot.box_new(move holder)
+        pluto_win.WinSys.register_callbacks(
+            ctx,
+            WinCbs.ui_msg(),
+            WinCbs.web(),
+            WinCbs.guard(),
+            WinCbs.asset(),
+            WinCbs.timer(),
+            WinCbs.wake(),
+            WinCbs.http_prog(),
+            WinCbs.http_done(),
+            WinCbs.hello(),
+            WinCbs.handoff(),
+        )
+
+        let created: bool = provide { std.mem.Arena } {
+            pluto_win.WinSys.win_create(pluto_win.cstr(cls))
+        }
+        if !created {
+            provide { std.mem.Arena } {
+                pluto_win.WinSys.sys_alert(c"Pluto", c"Could not create the Pluto window.")
+            }
+            std.hot.box_drop<Holder>(ctx)
+            return 1
+        }
+
+        let wv_dir = std.path.join(data_dir, "webview2")
+        let started: bool = provide { std.mem.Arena } {
+            pluto_win.WinSys.wv_start_env(pluto_win.cstr(wv_dir))
+        }
+        if !started {
+            provide { std.mem.Arena } {
+                pluto_win.WinSys.sys_alert(c"Pluto", c"Microsoft Edge WebView2 Runtime could not be started.")
+            }
+            std.hot.box_drop<Holder>(ctx)
+            return 1
+        }
+
+        pluto_win.WinSys.win_run_loop()
+
+        let restart_exe = std.hot.try_with_box<Holder, str>(ctx) { h => h.restart_exe.clone() } ?? ""
+        std.hot.box_drop<Holder>(ctx)
+        if !restart_exe.is_empty() {
+            provide { std.mem.Arena } {
+                let _ = pluto_win.WinSys.sys_spawn_exe(pluto_win.cstr(restart_exe))
+            }
+        }
+        0
+    }
+}

@@ -1,6 +1,6 @@
-# Pluto — Native Linux Browser in Blood (+ Rust Upstream)
+# Pluto — Native Linux & Windows Browser in Blood (+ Rust Upstream)
 
-This repository contains the full native Linux (`x86_64`) rewrite of the **Pluto** browser in the [Blood](https://blood-lang.org/) programming language (GTK 4 + WebKitGTK 6.0), alongside the original **Rust** implementation (Linux & Windows) under [`rust/`](rust/).
+This repository contains the native Linux (`x86_64`, GTK 4 + WebKitGTK 6.0) and Windows (`x86_64`, Win32 + WinRT Composition + WebView2) rewrites of the **Pluto** browser in the [Blood](https://blood-lang.org/) programming language sharing `packages/pluto_core`, alongside the original **Rust** implementation (Linux & Windows) under [`rust/`](rust/).
 
 ## Highlights of the Native Blood Rewrite
 
@@ -32,12 +32,21 @@ Package `.deb` and portable `.tar.gz` release archives for Linux (Blood):
 ./container/build.sh bash /src/packaging/package-blood.sh
 ```
 
+## Quick Start (Windows — Blood)
+
+Requires Blood `0.0.28`, LLVM/Clang, and Visual Studio 2022 Build Tools (C++ workload + Windows 10/11 SDK). Build and package a single self-contained `Pluto.exe` (with embedded icon, UAC manifest, `VERSIONINFO`, UI, wallpapers, and Magic Guard filter lists):
+
+```powershell
+pwsh packaging/package-blood-windows.ps1
+```
+
 ## Releases
 
 GitHub Releases include clearly labeled builds for both implementations and platforms:
 
-- **Linux (Blood)**: `.deb` package and portable `.tar.gz` (`x86_64`)
-- **Linux (Rust)**: `.deb` package (`x86_64`)
+- **Linux (Blood)**: `.deb` package, `.rpm` package, and portable `.tar.gz` (`x86_64`)
+- **Windows (Blood)**: standalone `Pluto-0.2.0-windows-x86_64-blood.exe` and portable `.zip` (`x86_64`)
+- **Linux (Rust)**: `.deb` / `.rpm` package (`x86_64`)
 - **Windows (Rust)**: standalone `Pluto.exe` (`x86_64`)
 
 ## License

@@ -1,0 +1,23 @@
+Package {
+    name: "pluto_win_app"
+    version: "0.2.0"
+    entry: "pluto_win_app.main"
+    deps: [
+        Dep { name: "pluto_core" }
+        Dep { name: "pluto_win", allow_ffi: true }
+    ]
+    ffi: Ffi {
+        symbols: [
+            "pluto_win_cb_ui_msg",
+            "pluto_win_cb_web",
+            "pluto_win_cb_guard",
+            "pluto_win_cb_asset",
+            "pluto_win_cb_timer",
+            "pluto_win_cb_wake",
+            "pluto_win_cb_http_prog",
+            "pluto_win_cb_http_done",
+            "pluto_win_cb_hello",
+            "pluto_win_cb_handoff",
+        ]
+    }
+}

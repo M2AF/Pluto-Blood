@@ -111,9 +111,35 @@ jobs:
           name: windows-rust
           path: out-windows-rust/*
 
+  build-windows-blood:
+    name: Build Windows x86_64 (Blood)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Blood toolchain (v0.0.28)
+        shell: pwsh
+        run: |
+          $dir = "$env:RUNNER_TEMP\blood-0.0.28"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          $zip = "$env:RUNNER_TEMP\blood-0.0.28-windows-x86_64.zip"
+          Invoke-WebRequest -Uri "https://github.com/anomalyco/blood/releases/download/v0.0.28/blood-0.0.28-windows-x86_64.zip" -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath $dir -Force
+          "$dir\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
+
+      - name: Build and package Windows (Blood) Pluto.exe
+        shell: pwsh
+        run: |
+          pwsh packaging/package-blood-windows.ps1 -BloodBin "$env:RUNNER_TEMP\blood-0.0.28\bin"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-blood
+          path: dist/release/*
+
   publish-release:
     name: Publish Public Release
-    needs: [build-linux-blood, build-linux-rust, build-windows-rust]
+    needs: [build-linux-blood, build-linux-rust, build-windows-rust, build-windows-blood]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -141,6 +167,9 @@ jobs:
           ### Linux — Rust
           - **Pluto Linux amd64 .deb (Rust)**: Original Rust Linux build (GTK 4 + WebKitGTK 6.0)
 
+          ### Windows — Blood
+          - **Pluto Windows x86_64 .exe (Blood)** & **.zip (Blood)**: Native Blood Windows build (Win32 + WinRT Composition glass + WebView2 + pure-Blood Magic Guard + DPAPI passwords)
+
           ### Windows — Rust
           - **Pluto Windows x86_64 .exe (Rust)** & **.zip (Rust)**: Original Rust Windows build (WebView2)
           EOF
@@ -151,6 +180,8 @@ jobs:
             "release-assets/pluto-${VER}-linux-amd64-blood.deb#Pluto ${VER} — Linux amd64 .deb (Blood)" \
             "release-assets/pluto-${VER}-linux-x86_64-blood.tar.gz#Pluto ${VER} — Linux x86_64 Portable .tar.gz (Blood)" \
             "release-assets/pluto-${VER}-linux-amd64-rust.deb#Pluto ${VER} — Linux amd64 .deb (Rust)" \
+            "release-assets/Pluto-${VER}-windows-x86_64-blood.exe#Pluto ${VER} — Windows x86_64 .exe (Blood)" \
+            "release-assets/Pluto-${VER}-windows-x86_64-blood.zip#Pluto ${VER} — Windows x86_64 .zip (Blood)" \
             "release-assets/Pluto-${VER}-windows-x86_64-rust.exe#Pluto ${VER} — Windows x86_64 .exe (Rust)" \
             "release-assets/Pluto-${VER}-windows-x86_64-rust.zip#Pluto ${VER} — Windows x86_64 .zip (Rust)" \
             "release-assets/SHA256SUMS.txt#SHA256SUMS.txt" \

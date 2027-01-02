@@ -1,0 +1,62 @@
+Package {
+    name: "pluto_win"
+    version: "0.2.0"
+    ffi: Ffi {
+        symbols: [
+            "pluto_win_*",
+            "pluto_wv_*",
+            "pluto_glass_*",
+            "pluto_http_*",
+            "pluto_sha256_*",
+            "pluto_dpapi_*",
+            "pluto_hello_*",
+            "pluto_sys_*",
+        ]
+        windows: Link {
+            c_sources: [
+                "c_src/win_guids.c",
+                "c_src/win_util.c",
+                "c_src/win_glass.c",
+                "c_src/win_wv2.c",
+                "c_src/win_window.c",
+            ]
+            include_dirs: [
+                "c_src",
+                "vendor/webview2",
+            ]
+            lib_dirs: [
+                "vendor/webview2",
+            ]
+            c_flags: [
+                "-DCOBJMACROS",
+                "-DCINTERFACE",
+                "-DUNICODE",
+                "-D_UNICODE",
+                "-D_CRT_SECURE_NO_WARNINGS",
+                "-Wno-unused-parameter",
+                "-Wno-incompatible-pointer-types",
+            ]
+            libs: [
+                "WebView2LoaderStatic",
+                "user32",
+                "gdi32",
+                "shell32",
+                "ole32",
+                "oleaut32",
+                "shlwapi",
+                "dwmapi",
+                "advapi32",
+                "crypt32",
+                "bcrypt",
+                "winhttp",
+                "runtimeobject",
+                "coremessaging",
+                "uuid",
+                "version",
+            ]
+            ld_flags: [
+                "-Wl,/SUBSYSTEM:WINDOWS",
+            ]
+        }
+    }
+}

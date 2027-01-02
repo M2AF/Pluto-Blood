@@ -105,3 +105,7 @@ pub fn newer(
 pub fn matches_linux_deb(name: str, version: str) -> bool {
     name == "pluto_${version}_amd64.deb"
 }
+
+pub fn matches_windows_blood(name: str, version: str) -> bool {
+    name == "Pluto-${version}-windows-x86_64-blood.exe" || name == "Pluto.exe"
+}

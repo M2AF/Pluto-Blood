@@ -57,10 +57,15 @@ test "phishing matches host and subdomains only" {
 
 test "bundled lists load and block real ad hosts" {
     provide { std.sys.Host } {
-        let psl_text = std.sys.Fs.read_text("/src/assets/psl/public_suffix_list.dat")?
-        let easylist = std.sys.Fs.read_text("/src/assets/magic-guard/easylist.txt")?
-        let easyprivacy = std.sys.Fs.read_text("/src/assets/magic-guard/easyprivacy.txt")?
-        let unbreak = std.sys.Fs.read_text("/src/assets/magic-guard/magicmoney-unbreak.txt")?
+        let root = if (std.sys.Fs.exists("/src/assets/psl/public_suffix_list.dat") ?? false) {
+            "/src/assets"
+        } else {
+            "assets"
+        }
+        let psl_text = std.sys.Fs.read_text(std.path.join(root, "psl/public_suffix_list.dat"))?
+        let easylist = std.sys.Fs.read_text(std.path.join(root, "magic-guard/easylist.txt"))?
+        let easyprivacy = std.sys.Fs.read_text(std.path.join(root, "magic-guard/easyprivacy.txt"))?
+        let unbreak = std.sys.Fs.read_text(std.path.join(root, "magic-guard/magicmoney-unbreak.txt"))?
         let psl = pluto_core.psl.parse(psl_text)
         let e = pluto_core.adblock.build_engine([easylist, easyprivacy, unbreak], move psl)
 

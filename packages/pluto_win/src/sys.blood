@@ -1,0 +1,110 @@
+namespace pluto_win
+
+pub const WV_EVT_ENV_READY: i32 = 1
+pub const WV_EVT_UI_READY: i32 = 2
+pub const WV_EVT_TAB_READY: i32 = 3
+pub const WV_EVT_NAV_STARTING: i32 = 4
+pub const WV_EVT_SOURCE_CHANGED: i32 = 5
+pub const WV_EVT_HISTORY_CHANGED: i32 = 6
+pub const WV_EVT_TITLE_CHANGED: i32 = 7
+pub const WV_EVT_NAV_COMPLETED: i32 = 8
+pub const WV_EVT_CONTENT_LOADING: i32 = 9
+pub const WV_EVT_FAVICON_CHANGED: i32 = 10
+pub const WV_EVT_NEW_WINDOW: i32 = 11
+pub const WV_EVT_CLOSE_REQUESTED: i32 = 12
+pub const WV_EVT_FULLSCREEN: i32 = 13
+pub const WV_EVT_PROCESS_FAILED: i32 = 14
+pub const WV_EVT_PAGE_MSG: i32 = 15
+pub const WV_EVT_AUDIO_CHANGED: i32 = 16
+pub const WV_EVT_DL_STARTED: i32 = 17
+pub const WV_EVT_DL_CHANGED: i32 = 18
+pub const WV_EVT_REST_RESULT: i32 = 19
+pub const WV_EVT_SHORTCUT: i32 = 20
+pub const WV_EVT_ENV_FAILED: i32 = 21
+
+pub const FS_OFF: i32 = 0
+pub const FS_WINDOW: i32 = 1
+pub const FS_PAGE: i32 = 2
+
+pub extern service WinSys {
+    fn register_callbacks(
+        ctx: u64,
+        ui_msg: std.ffi.CFn<fn(u64, Option<std.ffi.CStr>) -> ()>,
+        web: std.ffi.CFn<fn(u64, u32, i32, i64, i64, Option<std.ffi.CStr>) -> i64>,
+        guard: std.ffi.CFn<fn(u64, u32, Option<std.ffi.CStr>, Option<std.ffi.CStr>, Option<std.ffi.CStr>) -> i32>,
+        asset: std.ffi.CFn<fn(u64, Option<std.ffi.CStr>, std.ffi.MutPtr<u8>, u64, std.ffi.MutPtr<u8>, u64) -> u64>,
+        timer: std.ffi.CFn<fn(u64, u32) -> ()>,
+        wake: std.ffi.CFn<fn(u64, u32) -> ()>,
+        http_prog: std.ffi.CFn<fn(u64, u64, u64) -> ()>,
+        http_done: std.ffi.CFn<fn(u64, u64, i32, Option<std.ffi.Ptr<u8>>, u64, Option<std.ffi.CStr>) -> ()>,
+        hello: std.ffi.CFn<fn(u64, i32) -> ()>,
+        handoff: std.ffi.CFn<fn(u64, Option<std.ffi.CStr>) -> ()>,
+    ) = "pluto_win_register_callbacks"
+
+    fn win_create(class_name: std.ffi.CStr) -> bool = "pluto_win_create"
+    fn win_run_loop() = "pluto_win_run_loop"
+    fn win_quit() = "pluto_win_quit"
+    fn win_post_wake(kind: u32) = "pluto_win_post_wake"
+    fn win_set_timer(id: u32, ms: u32) = "pluto_win_set_timer"
+    fn win_kill_timer(id: u32) = "pluto_win_kill_timer"
+    fn win_set_title(title: std.ffi.CStr) = "pluto_win_set_title"
+    fn win_minimize() = "pluto_win_minimize"
+    fn win_toggle_maximize() = "pluto_win_toggle_maximize"
+    fn win_is_maximized() -> bool = "pluto_win_is_maximized"
+    fn win_bring_forward() = "pluto_win_bring_forward"
+    fn win_begin_drag() = "pluto_win_begin_drag"
+    fn win_set_fullscreen(mode: i32) = "pluto_win_set_fullscreen"
+    fn win_hits_clear() = "pluto_win_hits_clear"
+    fn win_hits_push(x: f32, y: f32, w: f32, h: f32) = "pluto_win_hits_push"
+    fn win_set_max_button(has: bool, x: f32, y: f32, w: f32, h: f32) = "pluto_win_set_max_button"
+    fn copy_to_raw(dst: std.ffi.MutPtr<u8>, cap: u64, @ptr src: [u8], len: u64) -> u64 = "pluto_win_copy_to_raw"
+    fn copy_from_raw(src: std.ffi.Ptr<u8>, @ptr mut dst: [u8], len: u64) = "pluto_win_copy_from_raw"
+
+    fn glass_clear_pending() = "pluto_glass_clear_pending"
+    fn glass_push_pending(id: std.ffi.CStr, x: f32, y: f32, w: f32, h: f32, r: f32, o: f32) = "pluto_glass_push_pending"
+    fn glass_commit() = "pluto_glass_commit"
+
+    fn wv_start_env(user_data_dir: std.ffi.CStr) -> bool = "pluto_wv_start_env"
+    fn wv_create_ui() -> bool = "pluto_wv_create_ui"
+    fn wv_create_tab(tab_id: u32, watch_js: std.ffi.CStr, opener_id: i64) -> bool = "pluto_wv_create_tab"
+    fn wv_ui_post_json(json: std.ffi.CStr) = "pluto_wv_ui_post_json"
+    fn wv_navigate(view_ptr: u64, url: std.ffi.CStr) = "pluto_wv_navigate"
+    fn wv_go_back(view_ptr: u64) = "pluto_wv_go_back"
+    fn wv_go_forward(view_ptr: u64) = "pluto_wv_go_forward"
+    fn wv_reload(view_ptr: u64) = "pluto_wv_reload"
+    fn wv_stop(view_ptr: u64) = "pluto_wv_stop"
+    fn wv_show_tab(view_ptr: u64, on: bool) = "pluto_wv_show_tab"
+    fn wv_focus(view_ptr: u64) = "pluto_wv_focus"
+    fn wv_focus_ui() = "pluto_wv_focus_ui"
+    fn wv_close_tab(view_ptr: u64) = "pluto_wv_close_tab"
+    fn wv_execute_script(view_ptr: u64, script: std.ffi.CStr) = "pluto_wv_execute_script"
+    fn wv_is_playing_audio(view_ptr: u64) -> bool = "pluto_wv_is_playing_audio"
+    fn wv_rest_tab(view_ptr: u64, tab_id: u32, discard: bool, tab_url: std.ffi.CStr) = "pluto_wv_rest_tab"
+    fn wv_dl_cancel(dl_id: u32) = "pluto_wv_dl_cancel"
+    fn wv_dl_review(view_ptr: u64) = "pluto_wv_dl_review"
+
+    fn http_get_async(req_id: u64, url: std.ffi.CStr, max_bytes: u64) = "pluto_http_get_async"
+    fn sha256_hex(@ptr data: [u8], len: u64, @ptr mut out: [u8], cap: u64) -> u64 = "pluto_sha256_hex"
+
+    fn dpapi_protect(@ptr plain: [u8], plain_len: u64, @ptr mut out: [u8], out_cap: u64) -> u64 = "pluto_dpapi_protect"
+    fn dpapi_unprotect(@ptr cipher: [u8], cipher_len: u64, @ptr mut out: [u8], out_cap: u64) -> u64 = "pluto_dpapi_unprotect"
+    fn hello_verify() = "pluto_hello_verify"
+
+    fn sys_local_appdata(@ptr mut out: [u8], cap: u64) -> u64 = "pluto_sys_local_appdata"
+    fn sys_downloads_dir(@ptr mut out: [u8], cap: u64) -> u64 = "pluto_sys_downloads_dir"
+    fn sys_current_exe(@ptr mut out: [u8], cap: u64) -> u64 = "pluto_sys_current_exe"
+    fn sys_now_ms() -> u64 = "pluto_sys_now_ms"
+    fn sys_load_rcdata(name: std.ffi.CStr, @ptr mut out: [u8], cap: u64) -> u64 = "pluto_sys_load_rcdata"
+    fn sys_spawn_exe(exe_path: std.ffi.CStr) -> bool = "pluto_sys_spawn_exe"
+    fn sys_claim_or_handoff(class_name: std.ffi.CStr, url: std.ffi.CStr) -> bool = "pluto_sys_claim_or_handoff"
+    fn sys_copy_secret(secret: std.ffi.CStr) -> u32 = "pluto_sys_copy_secret"
+    fn sys_clear_secret(seq: u32) = "pluto_sys_clear_secret"
+    fn sys_is_default() -> bool = "pluto_sys_is_default"
+    fn sys_ask_default() -> bool = "pluto_sys_ask_default"
+    fn sys_pick_csv_open(@ptr mut out: [u8], cap: u64) -> u64 = "pluto_sys_pick_csv_open"
+    fn sys_pick_csv_save(@ptr mut out: [u8], cap: u64) -> u64 = "pluto_sys_pick_csv_save"
+    fn sys_open_path(path: std.ffi.CStr) = "pluto_sys_open_path"
+    fn sys_show_in_folder(path: std.ffi.CStr) = "pluto_sys_show_in_folder"
+    fn sys_alert(title: std.ffi.CStr, text: std.ffi.CStr) = "pluto_sys_alert"
+    fn sys_ask_yes_no(title: std.ffi.CStr, text: std.ffi.CStr) -> bool = "pluto_sys_ask_yes_no"
+}

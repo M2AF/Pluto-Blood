@@ -4,5 +4,7 @@ Workspace {
         "packages/pluto_gtk",
         "packages/pluto_guard",
         "packages/pluto_app",
+        "packages/pluto_win",
+        "packages/pluto_win_app",
     ]
 }

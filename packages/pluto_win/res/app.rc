@@ -1,0 +1,48 @@
+1 ICON "../../../assets/pluto.ico"
+1 24 "app.manifest"
+
+PLUTO_CHROME_HTML   RCDATA "../../../assets/ui/chrome.html"
+PLUTO_CHROME_CSS    RCDATA "../../../assets/ui/chrome.css"
+PLUTO_CHROME_JS     RCDATA "../../../assets/ui/chrome.js"
+PLUTO_GUARD_PNG     RCDATA "../../../assets/ui/magic-guard.png"
+PLUTO_PAGE_FIELDS   RCDATA "../../../assets/ui/page-fields.js"
+PLUTO_PAGE_WATCH    RCDATA "../../../assets/ui/page-watch.js"
+PLUTO_PAGE_FILL     RCDATA "../../../assets/ui/page-fill.js"
+PLUTO_BG_HEART      RCDATA "../../../assets/ui/backgrounds/heart.webp"
+PLUTO_BG_SYSTEM     RCDATA "../../../assets/ui/backgrounds/system.webp"
+PLUTO_BG_HORIZON    RCDATA "../../../assets/ui/backgrounds/horizon.webp"
+PLUTO_BG_ORBITS     RCDATA "../../../assets/ui/backgrounds/orbits.webp"
+PLUTO_BG_FAMILY     RCDATA "../../../assets/ui/backgrounds/family.webp"
+PLUTO_EASYLIST      RCDATA "../../../assets/magic-guard/easylist.txt"
+PLUTO_EASYPRIVACY   RCDATA "../../../assets/magic-guard/easyprivacy.txt"
+PLUTO_UNBREAK       RCDATA "../../../assets/magic-guard/magicmoney-unbreak.txt"
+PLUTO_PSL           RCDATA "../../../assets/psl/public_suffix_list.dat"
+
+1 VERSIONINFO
+FILEVERSION 0,2,0,0
+PRODUCTVERSION 0,2,0,0
+FILEFLAGSMASK 0x3fL
+FILEFLAGS 0x0L
+FILEOS 0x40004L
+FILETYPE 0x1L
+FILESUBTYPE 0x0L
+{
+  BLOCK "StringFileInfo"
+  {
+    BLOCK "040904b0"
+    {
+      VALUE "CompanyName", "ManCave Prod."
+      VALUE "FileDescription", "Pluto Web Browser"
+      VALUE "FileVersion", "0.2.0"
+      VALUE "InternalName", "Pluto"
+      VALUE "LegalCopyright", "Copyright (c) 2026 ManCave Prod."
+      VALUE "OriginalFilename", "Pluto.exe"
+      VALUE "ProductName", "Pluto"
+      VALUE "ProductVersion", "0.2.0"
+    }
+  }
+  BLOCK "VarFileInfo"
+  {
+    VALUE "Translation", 0x409, 1200
+  }
+}

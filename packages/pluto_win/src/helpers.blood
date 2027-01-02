@@ -1,0 +1,88 @@
+namespace pluto_win
+
+pub fn cstr_opt_to_str(opt: Option<std.ffi.CStr>) -> str {
+    let .Some(cs) = opt else { return "" }
+    cs.to_str() catch { std.Malformed { .. } => "" }
+}
+
+pub fn cstr(s: str) -> std.ffi.CStr needs { std.mem.Arena } {
+    std.ffi.CStr.from_str(s) catch { std.Malformed { .. } => c"" }
+}
+
+pub fn get_local_appdata() -> str needs { WinSys } {
+    let buf = std.bytes.Bytes.zeroed(2048)
+    let n = WinSys.sys_local_appdata(mut buf.slice_mut(0, 2048), 2048)
+    if n == 0 { return "" }
+    let cap = if n > 2048 { 2048 } else { n }
+    std.text.from_utf8_lossy(buf.view_of()[0..cap])
+}
+
+pub fn get_downloads_dir() -> str needs { WinSys } {
+    let buf = std.bytes.Bytes.zeroed(2048)
+    let n = WinSys.sys_downloads_dir(mut buf.slice_mut(0, 2048), 2048)
+    if n == 0 { return "" }
+    let cap = if n > 2048 { 2048 } else { n }
+    std.text.from_utf8_lossy(buf.view_of()[0..cap])
+}
+
+pub fn get_current_exe() -> str needs { WinSys } {
+    let buf = std.bytes.Bytes.zeroed(4096)
+    let n = WinSys.sys_current_exe(mut buf.slice_mut(0, 4096), 4096)
+    if n == 0 { return "" }
+    let cap = if n > 4096 { 4096 } else { n }
+    std.text.from_utf8_lossy(buf.view_of()[0..cap])
+}
+
+pub fn pick_csv_open() -> str needs { WinSys } {
+    let buf = std.bytes.Bytes.zeroed(4096)
+    let n = WinSys.sys_pick_csv_open(mut buf.slice_mut(0, 4096), 4096)
+    if n == 0 { return "" }
+    let cap = if n > 4096 { 4096 } else { n }
+    std.text.from_utf8_lossy(buf.view_of()[0..cap])
+}
+
+pub fn pick_csv_save() -> str needs { WinSys } {
+    let buf = std.bytes.Bytes.zeroed(4096)
+    let n = WinSys.sys_pick_csv_save(mut buf.slice_mut(0, 4096), 4096)
+    if n == 0 { return "" }
+    let cap = if n > 4096 { 4096 } else { n }
+    std.text.from_utf8_lossy(buf.view_of()[0..cap])
+}
+
+pub fn compute_sha256_hex(data: [u8]) -> str needs { WinSys } {
+    let buf = std.bytes.Bytes.zeroed(64)
+    let n = WinSys.sha256_hex(data, data.len(), mut buf.slice_mut(0, 64), 64)
+    let cap = if n > 64 { 64 } else { n }
+    std.text.from_utf8_lossy(buf.view_of()[0..cap])
+}
+
+pub fn dpapi_protect_bytes(plain: [u8]) -> Option<std.bytes.Bytes> needs { WinSys } {
+    let cap = plain.len() + 65536
+    let buf = std.bytes.Bytes.zeroed(cap)
+    let n = WinSys.dpapi_protect(plain, plain.len(), mut buf.slice_mut(0, cap), cap)
+    if n == 0 { return .None }
+    let out = std.bytes.Bytes.with_capacity(n)
+    out.push_bytes(buf.view_of()[0..n])
+    .Some(move out)
+}
+
+pub fn dpapi_unprotect_bytes(cipher: [u8]) -> Option<std.bytes.Bytes> needs { WinSys } {
+    let cap = cipher.len() + 65536
+    let buf = std.bytes.Bytes.zeroed(cap)
+    let n = WinSys.dpapi_unprotect(cipher, cipher.len(), mut buf.slice_mut(0, cap), cap)
+    if n == 0 { return .None }
+    let out = std.bytes.Bytes.with_capacity(n)
+    out.push_bytes(buf.view_of()[0..n])
+    .Some(move out)
+}
+
+pub fn load_rcdata(name: str, max_cap: u64) -> Option<std.bytes.Bytes> needs { WinSys } {
+    let buf = std.bytes.Bytes.zeroed(max_cap)
+    let n: u64 = provide { std.mem.Arena } {
+        WinSys.sys_load_rcdata(cstr(name), mut buf.slice_mut(0, max_cap), max_cap)
+    }
+    if n == 0 || n > max_cap { return .None }
+    let out = std.bytes.Bytes.with_capacity(n)
+    out.push_bytes(buf.view_of()[0..n])
+    .Some(move out)
+}
